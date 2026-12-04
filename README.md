@@ -241,7 +241,7 @@ Each rule enforces strict boundary checks and least-privilege access:
 1. **Restrict Authorized Domains:**
    * Go to **Firebase Console > Authentication > Settings > Authorized Domains**.
    * In production, remove `localhost` and authorize only your verified domain (e.g. `shreya132-ai.github.io`).
-   * In **Google Cloud Console > APIs & Services > Credentials**, locate your Browser API Key and add an **HTTP Referrer restriction** (e.g. `https://shreya132-ai.github.io/*`).
+   * In **Google Cloud Console > APIs & Services > Credentials**, locate your Browser API Key and ensure any **HTTP Referrer (Website) restrictions** include **`https://syncup-web-d3f9b.firebaseapp.com/*`** and **`https://syncup-web-d3f9b.web.app/*`** (required by Firebase Auth popup/redirect handler `__/auth/handler`) alongside your app domains (e.g. `https://shreya132-ai.github.io/*`, `http://localhost:*/*`).
 2. **Enable Firebase App Check (Recommended):**
    * Navigate to **Firebase Console > App Check**.
    * Register your web app with **reCAPTCHA Enterprise** or **reCAPTCHA v3**.

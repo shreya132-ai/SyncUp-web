@@ -494,6 +494,232 @@ async function runTestSuite() {
     checkDirRecursively(path.join(__dirname, 'src'));
     checkDirRecursively(path.join(__dirname, 'scripts'));
 
+    // ---------------------------------------------------------------------------
+    // TEST SUITE 8: BUTTON WIRING, SHEETS & REGRESSION GUARDS
+    // ---------------------------------------------------------------------------
+    console.log("\n▶ TEST SUITE 8: Button Wiring, Sheets & Regression Guards");
+
+    ['sheet-edit-post', 'sheet-delete-confirm'].forEach(id => {
+        const regex = new RegExp(`id="${id}"[^>]*role="dialog"[^>]*aria-modal="true"`);
+        assert(regex.test(indexHtml), `Sheet #${id} exists in index.html with dialog ARIA attributes`);
+    });
+    assert(indexHtml.includes('id="prof-tab-projects"') && indexHtml.includes('id="prof-tab-saved"'), `Profile tabs for Published and Saved Projects exist`);
+    assert(indexHtml.includes('id="prev-image-box"') && fs.readFileSync(path.join(__dirname, 'src/ui/modals.js'), 'utf8').includes('prev-image-box'), `modals.js targets #prev-image-box matching index.html`);
+
+    assert(typeof app.clearSearch === 'function', `window.SyncUpApp.clearSearch is defined`);
+    assert(typeof app.toggleNotificationsDropdown === 'function', `window.SyncUpApp.toggleNotificationsDropdown is defined`);
+    assert(typeof app.markAllNotificationsRead === 'function', `window.SyncUpApp.markAllNotificationsRead is defined`);
+    assert(typeof mockWindow.SyncUpProfile?.exitPublicProfile === 'function', `window.SyncUpProfile.exitPublicProfile is defined`);
+    assert(typeof mockWindow.blockCurrentChatContact === 'function', `window.blockCurrentChatContact is defined`);
+    assert(typeof mockWindow.submitNewPost === 'function', `window.submitNewPost alias is defined`);
+    assert(typeof mockWindow.openEditPost === 'function' && typeof mockWindow.submitEditPost === 'function', `Edit post handlers are exposed globally`);
+
+    ['edit-post', 'delete-post', 'confirm-delete-post', 'view-profile', 'bookmark-post', 'exit-public-profile', 'switch-profile-tab', 'mark-notif-read'].forEach(action => {
+        assert(mainJs.includes(`case '${action}':`), `Delegated handler handles '${action}'`);
+    });
+
+    // Verify bookmarkPost updates state and changes getFeedRenderKey
+    const { getFeedRenderKey } = await import('./src/ui/feed.js');
+    const keyBeforeSave = getFeedRenderKey(store.getState());
+    await store.bookmarkPost('sample_ai_interview');
+    assert((store.getState().user.savedPosts || []).includes('sample_ai_interview'), `bookmarkPost stores saved post ID`);
+    const keyAfterSave = getFeedRenderKey(store.getState());
+    assert(keyBeforeSave !== keyAfterSave, `getFeedRenderKey changes when savedPosts changes`);
+
+    // Google Sign-In CSP, profile sanitization, popup/redirect fallback & error handling tests
+    assert(indexHtml.includes('id="btn-google-signin"'), `Continue with Google button has #btn-google-signin ID`);
+    assert(indexHtml.includes('https://accounts.google.com'), `CSP permits https://accounts.google.com`);
+    const { buildGoogleUserProfile } = await import('./src/services/authService.js');
+    const sanitizedProfile = buildGoogleUserProfile({
+        uid: 'google_uid_123',
+        displayName: 'Ananya Verma!',
+        email: 'ananya@example.com',
+        photoURL: 'javascript:alert(1)'
+    });
+    assert(sanitizedProfile.user === '@ananya_verma', `buildGoogleUserProfile sanitizes displayName to valid handle`);
+    assert(sanitizedProfile.pic === '', `buildGoogleUserProfile blocks unsafe photoURL protocol`);
+
+    const validProfile = buildGoogleUserProfile({
+        uid: 'google_uid_456',
+        displayName: 'Rohan Das',
+        email: 'rohan@example.com',
+        photoURL: 'https://lh3.googleusercontent.com/a/avatar'
+    });
+    assert(validProfile.pic === 'https://lh3.googleusercontent.com/a/avatar', `buildGoogleUserProfile preserves https Google avatar URL`);
+
+    // Mock GoogleAuthProvider & Google Auth flows cleanly in Node harness
+    mockWindow.location = { protocol: 'http:', hostname: 'localhost' };
+    const storeStorage = {};
+    global.sessionStorage = {
+        getItem(k) { return storeStorage[k] || null; },
+        setItem(k, v) { storeStorage[k] = String(v); },
+        removeItem(k) { delete storeStorage[k]; }
+    };
+    mockWindow.sessionStorage = global.sessionStorage;
+
+    let capturedProvider = null;
+    let redirectCalledWith = null;
+    let popupBehavior = async () => ({
+        user: { uid: 'g_user_1', displayName: 'Dev Tester', email: 'dev@gmail.com', photoURL: 'https://lh3.googleusercontent.com/a/ok' },
+        additionalUserInfo: { isNewUser: false }
+    });
+    let redirectResultBehavior = async () => null;
+
+    class MockGoogleAuthProvider {
+        constructor() { this.scopes = []; this.params = {}; }
+        addScope(s) { this.scopes.push(s); }
+        setCustomParameters(p) { Object.assign(this.params, p); }
+    }
+    mockWindow.firebase.auth = () => ({
+        currentUser: { uid: 'g_user_1', email: 'dev@gmail.com', emailVerified: true },
+        useDeviceLanguage() {},
+        signInWithPopup: async (provider) => { capturedProvider = provider; return await popupBehavior(); },
+        signInWithRedirect: async (provider) => { redirectCalledWith = provider; },
+        getRedirectResult: async () => await redirectResultBehavior()
+    });
+    mockWindow.firebase.auth.GoogleAuthProvider = MockGoogleAuthProvider;
+
+    app.navigateTo('auth');
+    await mockWindow.SyncUpUIAuth.handleGoogleSignIn();
+    assert(capturedProvider && capturedProvider.params.prompt === 'select_account', `GoogleAuthProvider requests account selection`);
+    assert(capturedProvider.scopes.includes('email') && capturedProvider.scopes.includes('profile'), `GoogleAuthProvider requests email & profile scopes`);
+    assert(store.getState().user?.uid === 'g_user_1', `Google popup sign-in sets Store user`);
+    assert(store.getState().ui.currentView === 'dashboard', `Google popup sign-in navigates to dashboard`);
+    assert(getOrCreateMockElement('btn-google-signin').disabled === false, `Google sign-in button re-enabled after completion`);
+
+    // Popup blocked -> redirect fallback
+    app.navigateTo('auth');
+    popupBehavior = async () => { const e = new Error('Popup blocked'); e.code = 'auth/popup-blocked'; throw e; };
+    await mockWindow.SyncUpUIAuth.handleGoogleSignIn();
+    assert(redirectCalledWith instanceof MockGoogleAuthProvider, `Popup blocked falls back to signInWithRedirect`);
+    assert(global.sessionStorage.getItem('syncup_google_redirect_pending') === '1', `Redirect fallback marks pending session flag`);
+
+    // Redirect result completion
+    redirectResultBehavior = async () => ({
+        user: { uid: 'g_user_redir', displayName: 'Redirect Dev', email: 'redir@gmail.com', photoURL: '' },
+        additionalUserInfo: { isNewUser: false }
+    });
+    await mockWindow.SyncUpUIAuth.finalizePendingGoogleRedirect();
+    assert(store.getState().user?.uid === 'g_user_redir', `finalizePendingGoogleRedirect signs user in after OAuth return`);
+    assert(global.sessionStorage.getItem('syncup_google_redirect_pending') === null, `finalizePendingGoogleRedirect clears pending session flag`);
+
+    // Service permission denied (real Firebase v9 Compat trailing dot format) -> stays on auth cleanly with actionable message & enabled button
+    app.navigateTo('auth');
+    popupBehavior = async () => { const e = new Error('Firebase: Error (auth/permission-denied-on-the-service.).'); e.code = 'auth/permission-denied-on-the-service.'; throw e; };
+    await mockWindow.SyncUpUIAuth.handleGoogleSignIn();
+    assert(store.getState().ui.currentView === 'auth', `auth/permission-denied-on-the-service keeps user on Auth view`);
+    assert(getOrCreateMockElement('btn-google-signin').disabled === false, `Google button re-enabled after error`);
+    const collectMockText = (el) => {
+        if (!el) return '';
+        let s = el.textContent || el.innerText || '';
+        for (const ch of (el.children || [])) s += ' ' + collectMockText(ch);
+        return s;
+    };
+    const toastText = collectMockText(getOrCreateMockElement('toast-container'));
+    assert(toastText.includes('syncup-web-d3f9b'), `Actionable toast explains Firebase Console configuration for syncup-web-d3f9b`);
+
+    // Full audit regression guards: Confirm password toggle, preview handle, Most Active sort & right rail block/hide
+    assert(indexHtml.includes("togglePasswordVisibility('inp-confirm-password')"), `Register confirm password has visibility toggle button`);
+    store.setUser({ uid: 'sort_tester', name: 'Sort Tester', user: '@sort_tester', skills: ['React'], blockedUsers: ['user_rohit'], hiddenPosts: [] });
+    app.navigateTo('dashboard');
+    uiModals.updateLivePostPreview();
+    assert(getOrCreateMockElement('prev-author-meta').innerText.includes('@sort_tester'), `updateLivePostPreview updates #prev-author-meta with user handle`);
+
+    store.setPosts([
+        { id: 'sort_skill_low', title: 'Skill Match Low Likes', text: 'A', skills: ['React'], likes: 1, comments: [], status: 'Recruiting', userUid: 'user_priya', createdAt: 200 },
+        { id: 'sort_popular_high', title: 'Top Activity Post', text: 'B', skills: ['Flutter'], likes: 50, comments: [{ u: 'x', t: 'y' }], status: 'Recruiting', userUid: 'user_sneha', createdAt: 100 }
+    ]);
+    app.sortBy('popular');
+    uiFeed.renderFeed(store.getState(), true);
+    const feedHtml = getOrCreateMockElement('feed-posts-stream').innerHTML;
+    assert(feedHtml.indexOf('Top Activity Post') < feedHtml.indexOf('Skill Match Low Likes'), `Most Active sort respects activity count without skills overriding it`);
+    uiFeed.renderRightRail(store.getState());
+    const rightRailHtml = getOrCreateMockElement('rail-suggested-teams').innerHTML;
+    assert(!rightRailHtml.includes('Rohit'), `Right rail Suggested Teams filters out blocked authors`);
+
+    // Bug-fix regression guards: broken img src="", chat mode switcher outside contacts panel,
+    // demo chat preservation, hash sync, post ownership & Recruiting roles badge, mobile global back
+    assert(!/<img[^>]*\ssrc=""/i.test(indexHtml), `index.html has no empty src="" img attributes`);
+    const chatTabsIdx = indexHtml.indexOf('id="chat-mode-tabs"');
+    const chatLayoutIdx = indexHtml.indexOf('id="chat-layout-box"');
+    assert(chatTabsIdx > -1 && chatLayoutIdx > -1 && chatTabsIdx < chatLayoutIdx, `Chat mode tabs sit outside #chat-contacts-panel so 1-on-1 DMs remains reachable from Global Room`);
+
+    store.setUser({ uid: 'demo_test_1', name: 'Demo Tester', user: '@demo_tester', isDemo: true, isAnonymous: true });
+    store.setChatMode('global');
+    await store.sendMessage('Global demo persistence test');
+    store.setChatMessages('GLOBAL_COMMUNITY_CHAT', []);
+    assert((store.getState().chats.threads['GLOBAL_COMMUNITY_CHAT'] || []).length >= 1, `setChatMessages preserves local demo messages against empty overwrites`);
+    store.closeMobileChatPane();
+    assert(store.getState().chats.activeMode === 'dm', `closeMobileChatPane returns from global room to DM roster`);
+    store.clearActiveChatContact();
+    assert(store.getState().chats.activeContact === null, `clearActiveChatContact clears blocked/unavailable contact cleanly`);
+
+    store.viewProfile('user_priya');
+    assert(mockWindow.location.hash === '#/profile/user_priya', `viewProfile updates URL hash`);
+    app.switchTab('home');
+    assert(mockWindow.location.hash === '#/home', `switchTab updates URL hash back to #/home`);
+
+    const { renderPostCard } = await import('./src/ui/postCard.js');
+    const emptyRolesRecruitingCard = renderPostCard(
+        { id: 'empty_roles_rec', title: 'Empty Roles Check', text: 'Need help', status: 'Recruiting', rolesNeeded: [], userUid: 'other_uid', likes: 0, comments: [], applications: [] },
+        { user: { uid: 'viewer_uid' }, ui: { expandedComments: {} } }
+    );
+    assert(!emptyRolesRecruitingCard.includes('Edit Project'), `Missing userHandle does not falsely match ownership`);
+    assert(emptyRolesRecruitingCard.includes('role') && emptyRolesRecruitingCard.includes('open'), `Recruiting post with empty rolesNeeded still displays open roles instead of Team Full`);
+
+    // Saved Projects resolves default/uploaded posts even after live feed replaces state.posts
+    const { renderProfile } = await import('./src/ui/profile.js');
+    store.setUser({ uid: 'saved_tester', name: 'Saved Tester', user: '@saved_tester', savedPosts: ['sample_chat_app'] });
+    store.setPosts([
+        { id: 'live_a', title: 'Live Post A', text: 'Live desc A', status: 'Recruiting', userUid: 'u1', createdAt: 200 },
+        { id: 'live_b', title: 'Live Post B', text: 'Live desc B', status: 'Recruiting', userUid: 'u2', createdAt: 100 }
+    ]);
+    store.setUi({ profileTab: 'saved', viewingProfileUid: null });
+    renderProfile(store.getState());
+    assert(getOrCreateMockElement('profile-my-projects-list').innerHTML.includes('Build a Real-Time Chat App'), `Profile Saved Projects resolves bookmarked curated posts even after live snapshot replaces feed`);
+
+    // Demo session shows sample submitted application & contact cards don't override active background with inline background:none
+    store.setUser({ uid: 'demo_apps_check', name: 'Demo Apps', user: '@demo_apps', isDemo: true, isAnonymous: true });
+    store.setUi({ inboxTab: 'applications', currentTab: 'inbox' });
+    uiInbox.renderInbox(store.getState());
+    assert(inboxContainer.innerHTML.includes("Applications You've Submitted (1)"), `Demo user sees sample submitted application in Inbox -> Applications`);
+
+    store.selectContact('contact-rohit');
+    assert(store.getState().chats.activeContact?.uid === 'user_rohit', `selectContact sets active contact to Rohit`);
+    store.setUser({ uid: 'block_sync_tester', name: 'Block Sync', user: '@block_sync', blockedUsers: ['user_rohit'] });
+    assert(store.getState().chats.activeContact && store.getState().chats.activeContact.uid !== 'user_rohit', `setUser automatically switches away from a blocked activeContact`);
+
+    const inboxJsSrc = fs.readFileSync(path.join(__dirname, 'src/ui/inbox.js'), 'utf8');
+    assert(!inboxJsSrc.includes('background:none; cursor:pointer;" aria-label="Chat with'), `Contact card buttons rely on CSS classes rather than inline background:none so .active highlight renders`);
+
+    // Create Post wizard resets back to Step 1 when closed from Step 2
+    const stepWrite = getOrCreateMockElement('create-step-write');
+    const stepPrev = getOrCreateMockElement('create-step-preview');
+    const createSheetEl = getOrCreateMockElement('sheet-create-post');
+    createSheetEl.classList.add('sheet-overlay', 'modal-overlay');
+    sheet.open('sheet-create-post');
+    uiModals.goToCreateStep(2);
+    assert(stepWrite.classList.contains('hidden') && !stepPrev.classList.contains('hidden'), `goToCreateStep(2) shows preview step`);
+    sheet.close();
+    assert(!stepWrite.classList.contains('hidden') && stepPrev.classList.contains('hidden'), `Closing sheet-create-post resets wizard back to Step 1`);
+
+    // Demo session mutations (comment/delete) survive subsequent feed snapshot overwrites
+    store.setUser({ uid: 'demo_snap_tester', name: 'Demo Snap', user: '@demo_snap', isDemo: true, isAnonymous: true });
+    store.setPosts([
+        { id: 'snap_1', title: 'Snap Post 1', text: 'First', status: 'Recruiting', userUid: 'u1', likes: 0, comments: [], applications: [], createdAt: 200 },
+        { id: 'snap_2', title: 'Snap Post 2', text: 'Second', status: 'Recruiting', userUid: 'u2', likes: 0, comments: [], applications: [], createdAt: 100 }
+    ]);
+    await store.commentPost('snap_1', 'Survives hydration');
+    await store.deletePost('snap_2');
+    store.setPosts([
+        { id: 'snap_1', title: 'Snap Post 1', text: 'First', status: 'Recruiting', userUid: 'u1', likes: 0, comments: [], applications: [], createdAt: 200 },
+        { id: 'snap_2', title: 'Snap Post 2', text: 'Second', status: 'Recruiting', userUid: 'u2', likes: 0, comments: [], applications: [], createdAt: 100 }
+    ]);
+    const survivedPost = store.getState().posts.find(p => p.id === 'snap_1');
+    const deletedPost = store.getState().posts.find(p => p.id === 'snap_2');
+    assert(survivedPost && survivedPost.comments.some(c => c.t === 'Survives hydration'), `Demo comment survives subsequent Firestore snapshot/hydration updates`);
+    assert(!deletedPost, `Demo deleted post stays deleted across subsequent Firestore snapshots`);
+
     console.log("\n=======================================================");
     console.log(`TEST SUITE RESULTS: ${passedTests} / ${totalTests} assertions passed (${Math.round(passedTests/totalTests*100)}%)`);
     console.log("=======================================================\n");

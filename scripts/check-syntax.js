@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { spawnSync } = require('child_process');
 
 let errors = 0;
 let filesChecked = 0;
@@ -21,6 +22,11 @@ function checkJsFile(filePath) {
     const isModule = code.includes('import ') || code.includes('export ') || normalized.startsWith('src/');
     if (isModule && vm.SourceTextModule) {
       new vm.SourceTextModule(code, { identifier: normalized });
+    } else if (isModule) {
+      const res = spawnSync(process.execPath, ['--check', filePath], { encoding: 'utf8' });
+      if (res.status !== 0) {
+        throw new Error((res.stderr || res.stdout || 'Syntax check failed').trim());
+      }
     } else {
       new vm.Script(code, { filename: normalized });
     }

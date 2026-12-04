@@ -12,6 +12,8 @@ const PORT = 3456;
 const CDP_PORT = 9223;
 const USER_DATA = path.join(__dirname, '..', '.tmp-edge-profile');
 
+try { fs.rmSync(USER_DATA, { recursive: true, force: true }); } catch (e) {}
+
 // Start static server
 const MIME_TYPES = {
   '.html': 'text/html; charset=UTF-8',
@@ -151,7 +153,7 @@ server.listen(PORT, '127.0.0.1', async () => {
     expression: `({
       landingHidden: document.getElementById('landing-view')?.classList.contains('hidden'),
       dashboardHidden: document.getElementById('dashboard-view')?.classList.contains('hidden'),
-      feedCount: document.getElementById('projects-feed-container')?.children.length,
+      feedCount: document.getElementById('feed-posts-stream')?.children.length,
       currentTab: window.SyncUpStore?.getState()?.ui?.currentTab
     })`,
     returnByValue: true
@@ -175,7 +177,7 @@ server.listen(PORT, '127.0.0.1', async () => {
 
           // Open Create Post Sheet
           SyncUpSheet.open('sheet-create-post');
-          results.createSheetOpen = !document.getElementById('sheet-create-post').classList.contains('hidden');
+          results.createSheetOpen = document.getElementById('sheet-create-post').classList.contains('open');
           SyncUpSheet.close();
 
           return { ok: true, results };
@@ -208,10 +210,10 @@ server.listen(PORT, '127.0.0.1', async () => {
         });
 
         // Check compute styles for elements with invalid flex/grid properties or unclosed layouts
-        const feed = document.getElementById('projects-feed-container');
+        const feed = document.getElementById('feed-posts-stream');
         if (feed) {
           const cs = window.getComputedStyle(feed);
-          if (cs.display === 'none') issues.push('projects-feed-container is display: none');
+          if (cs.display === 'none') issues.push('feed-posts-stream is display: none');
         }
 
         return issues;
@@ -227,7 +229,9 @@ server.listen(PORT, '127.0.0.1', async () => {
     try { ws.close(); } catch(e) {}
     try { edgeProc.kill(); } catch(e) {}
     try { server.close(); } catch(e) {}
-    try { fs.rmSync(USER_DATA, { recursive: true, force: true }); } catch(e) {}
-    process.exit(code);
+    setTimeout(() => {
+      try { fs.rmSync(USER_DATA, { recursive: true, force: true }); } catch(e) {}
+      process.exit(code);
+    }, 300);
   }
 });
