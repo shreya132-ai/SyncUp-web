@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://shreya132-ai.github.io/SyncUp-web/sitemap.xml
