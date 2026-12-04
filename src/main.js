@@ -12,16 +12,19 @@ import * as store from './store/store.js';
 import * as postsService from './services/postsService.js';
 import * as chatService from './services/chatService.js';
 import * as authService from './services/authService.js';
+import * as notificationsService from './services/notificationsService.js';
+import { isFirebaseReady } from './services/firebase.js';
 import { compressImage } from './utils/imageCompress.js';
-import { escapeHtml } from './utils/dom.js';
+import { escapeHtml, formatRelativeTime } from './utils/dom.js';
+import { initRouter, parseRoute } from './utils/router.js';
 
 import { showToast } from './ui/toast.js';
 import { openSheet, closeSheet } from './ui/sheet.js';
 import { renderFeed, renderRightRail } from './ui/feed.js';
 import { renderExplore } from './ui/explore.js';
-import { renderInbox, switchInboxTab, filterContacts, calculateInboxBadge } from './ui/inbox.js';
-import { renderProfile } from './ui/profile.js';
-import { updateTopNavAndSidebar, navigateTo, switchTab, toggleMobileSidebar } from './ui/nav.js';
+import { renderInbox, switchInboxTab, filterContacts, calculateInboxBadge, calculatePendingAppsCount } from './ui/inbox.js';
+import { renderProfile, switchProfileTab, exitPublicProfile, messageAuthor } from './ui/profile.js';
+import { updateTopNavAndSidebar, navigateTo, switchTab, toggleMobileSidebar, syncViewAndTabDOM } from './ui/nav.js';
 import {
   renderModals,
   updateLivePostPreview,
@@ -34,7 +37,9 @@ import {
   confirmSubmitReport,
   openEditProfileModal,
   saveProfileChanges,
-  confirmAddSkill
+  confirmAddSkill,
+  openEditPost,
+  submitEditPost
 } from './ui/modals.js';
 import { openOnboarding, toggleSkill, submitOnboarding, renderOnboardingGrid } from './ui/onboarding.js';
 import {
@@ -43,22 +48,62 @@ import {
   togglePasswordVisibility,
   continueAsDemoGuest,
   handleGoogleSignIn,
+  finalizePendingGoogleRedirect,
+  isGoogleAuthPending,
   handleAuthSubmit,
   logout
 } from './ui/auth.js';
 
 let unsubscribeFeed = null;
 let unsubscribeChat = null;
+let unsubscribeNotifications = null;
 let currentChatDocId = null;
+let feedLoadFallbackTimer = null;
+
+/**
+ * Renders notifications bell badge and dropdown items.
+ */
+function renderNotificationsUI(state) {
+  const list = state.notifications || [];
+  const unreadCount = list.filter(n => !n.read).length;
+
+  const badgeEl = document.getElementById('header-notif-badge');
+  if (badgeEl) {
+    badgeEl.innerText = unreadCount > 99 ? '99+' : String(unreadCount);
+    badgeEl.classList.toggle('hidden', unreadCount === 0);
+  }
+
+  const dropdownEl = document.getElementById('notifications-dropdown');
+  if (dropdownEl) {
+    dropdownEl.classList.toggle('hidden', !(state.ui && state.ui.notificationsOpen));
+  }
+
+  const listEl = document.getElementById('notif-dropdown-list');
+  if (listEl) {
+    if (!list.length) {
+      listEl.innerHTML = `<div style="padding:16px; text-align:center; color:var(--color-text-muted); font-size:var(--font-size-12);">No notifications yet</div>`;
+    } else {
+      listEl.innerHTML = list.map(n => `
+        <button type="button" class="notif-dropdown-item ${n.read ? '' : 'unread'}" data-action="mark-notif-read" data-notif-id="${escapeHtml(n.id)}" data-post-id="${escapeHtml(n.postId || '')}" data-type="${escapeHtml(n.type || '')}">
+          <div class="notif-item-text">${escapeHtml(n.text || '')}</div>
+          <div class="notif-item-time">${formatRelativeTime(n.createdAt || n.timestamp)}</div>
+        </button>
+      `).join('');
+    }
+  }
+}
 
 /**
  * Master Render Loop: runs whenever Store state updates.
  */
 function renderAll(state) {
+  syncViewAndTabDOM(state);
   updateTopNavAndSidebar(state);
+  renderNotificationsUI(state);
 
   // Synchronize inbox notification badges across desktop sidebar & mobile bottom nav
   const badgeCount = calculateInboxBadge(state);
+  const pendingAppsCount = calculatePendingAppsCount(state);
   const sideBadge = document.getElementById('inbox-sidebar-badge');
   const mobBadge = document.getElementById('inbox-mobile-badge');
   const tabAppsBadge = document.getElementById('inbox-tab-apps-badge');
@@ -71,8 +116,8 @@ function renderAll(state) {
     mobBadge.style.display = badgeCount > 0 ? 'inline-block' : 'none';
   }
   if (tabAppsBadge) {
-    tabAppsBadge.innerText = badgeCount;
-    tabAppsBadge.style.display = badgeCount > 0 ? 'inline-block' : 'none';
+    tabAppsBadge.innerText = pendingAppsCount;
+    tabAppsBadge.style.display = pendingAppsCount > 0 ? 'inline-block' : 'none';
   }
 
   const currentView = state.ui ? state.ui.currentView : 'landing';
@@ -85,6 +130,7 @@ function renderAll(state) {
     } else if (currentTab === 'explore') {
       renderExplore(state);
     } else if (currentTab === 'inbox') {
+      initChatSubscription();
       renderInbox(state);
     } else if (currentTab === 'profile') {
       renderProfile(state);
@@ -95,17 +141,58 @@ function renderAll(state) {
 }
 
 /**
+ * Firestore Real-time Notifications Listener
+ */
+function initNotificationsSubscription() {
+  const state = store.getState();
+  if (!state.user || state.user.isAnonymous || state.user.isDemo || unsubscribeNotifications) return;
+
+  unsubscribeNotifications = notificationsService.listenToNotifications(
+    state.user.uid,
+    (list) => {
+      if (Array.isArray(list) && list.length > 0) {
+        store.setNotifications(list);
+      }
+    },
+    (err) => {
+      console.warn("[Notifications] Listener notice:", err.message);
+    }
+  );
+}
+
+/**
  * Firestore Real-time Feed Listener
  */
 function initFeedSubscription() {
   if (unsubscribeFeed) return;
-  store.setUi({ loading: { feed: true } });
+  if (feedLoadFallbackTimer) clearTimeout(feedLoadFallbackTimer);
+  const initialState = store.getState();
+  const hasInitialPosts = Array.isArray(initialState.posts) && initialState.posts.length > 0;
+  if (!hasInitialPosts) {
+    store.setUi({ loading: { feed: true } });
+
+    feedLoadFallbackTimer = setTimeout(() => {
+      feedLoadFallbackTimer = null;
+      const curState = store.getState();
+      if (curState.ui && curState.ui.loading && curState.ui.loading.feed) {
+        store.setUi({ loading: { feed: false } });
+      }
+    }, 3500);
+  }
 
   unsubscribeFeed = postsService.listenToFeed(
     (posts) => {
+      if (feedLoadFallbackTimer) {
+        clearTimeout(feedLoadFallbackTimer);
+        feedLoadFallbackTimer = null;
+      }
       store.setPosts(posts);
     },
     (err) => {
+      if (feedLoadFallbackTimer) {
+        clearTimeout(feedLoadFallbackTimer);
+        feedLoadFallbackTimer = null;
+      }
       console.warn("[Feed] Real-time stream notice:", err.message);
       store.setUi({
         error: { feed: err.message || "Failed to load live project posts." },
@@ -193,9 +280,23 @@ function blockUserPrompt(userUid, userName) {
   if (!updated.blockedUsers.includes(userUid)) {
     updated.blockedUsers.push(userUid);
     store.setUser(updated);
-    authService.saveUserProfile(updated.uid, updated).catch(() => {});
+    if (!updated.isAnonymous && !updated.isDemo) {
+      authService.saveUserProfile(updated.uid, { blockedUsers: updated.blockedUsers }).catch(() => {});
+    }
+  }
+  if (state.chats && state.chats.activeContact && state.chats.activeContact.uid === userUid) {
+    const nextContact = (state.chats.contacts || []).find(c => !updated.blockedUsers.includes(c.uid));
+    if (nextContact) store.selectContact(nextContact.id);
+    else store.clearActiveChatContact();
   }
   showToast({ message: `${userName} has been blocked.`, icon: "🚫", type: "info" });
+}
+
+function blockCurrentChatContact() {
+  const state = store.getState();
+  if (!state.chats || state.chats.activeMode !== 'dm' || !state.chats.activeContact) return;
+  const contact = state.chats.activeContact;
+  blockUserPrompt(contact.uid, contact.name || 'this user');
 }
 
 function removeSkill(index) {
@@ -241,19 +342,44 @@ function resetFilters() {
   });
   const searchInput = document.getElementById('global-search-input');
   if (searchInput) searchInput.value = '';
+  const exploreSearch = document.getElementById('explore-view-search');
+  if (exploreSearch) exploreSearch.value = '';
+  const clearBtn = document.getElementById('search-clear-btn');
+  if (clearBtn) clearBtn.classList.add('hidden');
+}
+
+function syncSearchInputs(val) {
+  const searchInput = document.getElementById('global-search-input');
+  if (searchInput && searchInput.value !== val) searchInput.value = val;
+  const exploreSearch = document.getElementById('explore-view-search');
+  if (exploreSearch && document.activeElement !== exploreSearch && exploreSearch.value !== val) {
+    exploreSearch.value = val;
+  }
+  const clearBtn = document.getElementById('search-clear-btn');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !val);
 }
 
 let searchDebounceTimer = null;
 function handleSearch(term, immediate = false) {
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
-  const val = (term || "").trim();
+  const raw = term || "";
+  const val = raw.trim();
+  const clearBtn = document.getElementById('search-clear-btn');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !val);
+
   if (immediate || !val) {
+    syncSearchInputs(val);
     store.setUi({ searchTerm: val });
   } else {
     searchDebounceTimer = setTimeout(() => {
+      syncSearchInputs(val);
       store.setUi({ searchTerm: val });
     }, 250);
   }
+}
+
+function clearSearch() {
+  handleSearch('', true);
 }
 
 function sendEmailVerificationLink() {
@@ -273,11 +399,20 @@ function handleForgotPassword() {
     return;
   }
   const fbAuth = window.firebase?.auth?.();
-  if (fbAuth) {
-    fbAuth.sendPasswordResetEmail(email)
-      .then(() => showToast({ message: "Password reset email sent! Check your inbox.", icon: "📧", type: "success" }))
-      .catch(err => showToast({ message: "Password reset: " + err.message, icon: "⚠️", type: "error" }));
+  if (!fbAuth) {
+    showToast({ message: "Password reset is unavailable offline.", icon: "⚠️", type: "error" });
+    return;
   }
+  fbAuth.sendPasswordResetEmail(email)
+    .then(() => showToast({ message: "Password reset email sent! Check your inbox.", icon: "📧", type: "success" }))
+    .catch(err => {
+      const code = String(err?.code || '').trim().replace(/\.+$/, '');
+      if (code === 'auth/permission-denied-on-the-service') {
+        showToast({ message: "Password reset is blocked by Firebase API restrictions. You can use Preview Demo in the meantime.", icon: "🔒", type: "error", duration: 6000 });
+        return;
+      }
+      showToast({ message: "Password reset: " + err.message, icon: "⚠️", type: "error" });
+    });
 }
 
 async function handleProfilePhotoUpload(e) {
@@ -310,20 +445,66 @@ function handleDelegatedAction(action, el, e) {
       if (postId) toggleDropdown(postId);
       break;
     }
+    case 'edit-post': {
+      const postId = el.dataset.postId;
+      store.setUi({ dropdownPostId: null });
+      if (postId) openEditPost(postId);
+      break;
+    }
     case 'delete-post': {
       const postId = el.dataset.postId;
-      if (postId) store.deletePost(postId);
+      store.setUi({ dropdownPostId: null });
+      if (postId) store.openDeleteConfirm(postId);
+      break;
+    }
+    case 'confirm-delete-post': {
+      store.confirmDeletePost();
       break;
     }
     case 'report-post': {
       const postId = el.dataset.postId;
+      store.setUi({ dropdownPostId: null });
       if (postId) openSheet('sheet-report-post', { reportPostId: postId });
       break;
     }
     case 'block-user': {
       const userUid = el.dataset.userUid;
       const userName = el.dataset.userName || 'Author';
+      store.setUi({ dropdownPostId: null });
       if (userUid) blockUserPrompt(userUid, userName);
+      break;
+    }
+    case 'view-profile': {
+      const uid = el.dataset.uid;
+      if (uid) store.viewProfile(uid);
+      break;
+    }
+    case 'exit-public-profile': {
+      exitPublicProfile();
+      break;
+    }
+    case 'switch-profile-tab': {
+      const tab = el.dataset.tab || 'projects';
+      switchProfileTab(tab);
+      break;
+    }
+    case 'bookmark-post': {
+      const postId = el.dataset.postId;
+      if (postId) store.bookmarkPost(postId);
+      break;
+    }
+    case 'mark-notif-read': {
+      const notifId = el.dataset.notifId;
+      const type = el.dataset.type || '';
+      if (notifId) store.markNotificationRead(notifId);
+      store.toggleNotificationsDropdown(false);
+      if (type === 'message') {
+        switchTab('chat');
+      } else if (type.startsWith('application')) {
+        switchTab('uploads');
+      } else if (type === 'comment') {
+        switchTab('home');
+      }
       break;
     }
     case 'like-post': {
@@ -392,8 +573,7 @@ function handleDelegatedAction(action, el, e) {
       break;
     }
     case 'chat-mobile-back': {
-      const chatBox = document.getElementById('chat-layout-box');
-      if (chatBox) chatBox.classList.remove('mobile-conversation-active');
+      store.closeMobileChatPane();
       break;
     }
     case 'toggle-theme': {
@@ -433,7 +613,7 @@ function handleDelegatedAction(action, el, e) {
       break;
     }
     case 'clear-search': {
-      handleSearch('', true);
+      clearSearch();
       break;
     }
     case 'reset-filters': {
@@ -464,7 +644,14 @@ document.addEventListener('click', (e) => {
     closeSheet();
   }
   if (!e.target.closest('.dropdown-menu') && !e.target.closest('.btn-icon')) {
-    store.setUi({ dropdownPostId: null });
+    if (store.getState().ui.dropdownPostId !== null) {
+      store.setUi({ dropdownPostId: null });
+    }
+  }
+  if (!e.target.closest('#notifications-dropdown') && !e.target.closest('#header-notif-btn')) {
+    if (store.getState().ui.notificationsOpen) {
+      store.toggleNotificationsDropdown(false);
+    }
   }
 
   // Handle centralized [data-action] interactions
@@ -480,8 +667,11 @@ document.addEventListener('click', (e) => {
 // Delegated keydown listener (Escape key + Enter key for comment inputs)
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    closeSheet();
-    store.setUi({ dropdownPostId: null });
+    const curUi = store.getState().ui || {};
+    if (curUi.activeSheet) closeSheet();
+    if (curUi.dropdownPostId !== null || curUi.notificationsOpen) {
+      store.setUi({ dropdownPostId: null, notificationsOpen: false });
+    }
     toggleMobileSidebar(false);
   } else if (e.key === 'Enter' && e.target && e.target.classList.contains('comment-input')) {
     e.preventDefault();
@@ -558,9 +748,78 @@ function init() {
   // Initial render with current state
   renderAll(store.getState());
 
-  // Listen to Auth State
-  authService.onAuthStateChanged((firebaseUser) => {
+  // Setup drag-and-drop on post screenshot upload dropzone
+  const dropzone = document.getElementById('post-upload-dropzone');
+  if (dropzone && typeof dropzone.addEventListener === 'function') {
+    dropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropzone.classList.add('drag-over');
+    });
+    dropzone.addEventListener('dragleave', () => {
+      dropzone.classList.remove('drag-over');
+    });
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('drag-over');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+        handlePostScreenshotUpload({ target: { files: e.dataTransfer.files } });
+      }
+    });
+  }
+
+  // Register Service Worker for offline static shell support over HTTP/HTTPS
+  if (
+    typeof navigator !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    typeof window !== 'undefined' &&
+    window.location &&
+    (window.location.protocol === 'https:' || window.location.protocol === 'http:')
+  ) {
+    navigator.serviceWorker.register('./sw.js').catch((err) => {
+      console.warn('[SW] Registration notice:', err?.message || err);
+    });
+  }
+
+  // Hash-based route coordination when authenticated in dashboard
+  initRouter(({ route, param }) => {
     const state = store.getState();
+    if (!state.user || state.ui.currentView !== 'dashboard') return;
+    if (route === 'home' || route === 'explore' || route === 'inbox') {
+      if (state.ui.currentTab !== route) switchTab(route);
+    } else if (route === 'profile') {
+      if (param) {
+        if (state.ui.currentTab !== 'profile' || state.ui.viewingProfileUid !== param) {
+          store.viewProfile(param);
+        }
+      } else if (state.ui.currentTab !== 'profile' || state.ui.viewingProfileUid !== null) {
+        store.setUi({ currentTab: 'profile', viewingProfileUid: null });
+      }
+    }
+  });
+
+  const redirectReady = finalizePendingGoogleRedirect();
+
+  // Listen to Auth State
+  authService.onAuthStateChanged(async (firebaseUser) => {
+    await redirectReady;
+    if (isGoogleAuthPending()) return;
+
+    const state = store.getState();
+    const buildFallbackFirebaseUser = (fbUser) => ({
+      uid: fbUser.uid,
+      name: fbUser.displayName || (fbUser.email ? fbUser.email.split('@')[0] : 'Developer'),
+      user: '@' + (fbUser.displayName || (fbUser.email ? fbUser.email.split('@')[0] : 'developer')).replace(/\s+/g, '_').toLowerCase(),
+      email: fbUser.email || '',
+      college: "Amity University Patna",
+      edu: "BCA 2nd Sem | Amity University Patna",
+      bio: "Passionate developer, always eager to learn and build cool projects.",
+      skills: ["Java", "Python", "React", "HTML/CSS", "UI/UX", "Git"],
+      pic: fbUser.photoURL || "",
+      blockedUsers: [],
+      hiddenPosts: [],
+      savedPosts: []
+    });
+
     if (firebaseUser) {
       if (firebaseUser.isAnonymous) {
         if (!state.user || state.user.uid !== firebaseUser.uid) {
@@ -577,7 +836,8 @@ function init() {
             bio: "Passionate developer exploring SyncUp Demo Mode.",
             skills: ["Java", "Python", "React", "HTML/CSS", "UI/UX", "Git"],
             blockedUsers: [],
-            hiddenPosts: []
+            hiddenPosts: [],
+            savedPosts: []
           };
           store.setUser(demoUser);
         }
@@ -586,29 +846,30 @@ function init() {
       }
 
       authService.getUserProfile(firebaseUser.uid).then(profile => {
-        const finalUser = profile || {
-          uid: firebaseUser.uid,
-          name: firebaseUser.displayName || firebaseUser.email.split('@')[0],
-          user: '@' + (firebaseUser.displayName || firebaseUser.email.split('@')[0]).replace(/\s+/g, '_').toLowerCase(),
-          email: firebaseUser.email,
-          college: "Amity University Patna",
-          edu: "BCA 2nd Sem | Amity University Patna",
-          bio: "Passionate developer, always eager to learn and build cool projects.",
-          skills: ["Java", "Python", "React", "HTML/CSS", "UI/UX", "Git"],
-          pic: firebaseUser.photoURL || "",
-          blockedUsers: [],
-          hiddenPosts: []
-        };
+        const latestState = store.getState();
+        const existingSameUser = (latestState.user && latestState.user.uid === firebaseUser.uid) ? latestState.user : null;
+        const finalUser = profile || existingSameUser || buildFallbackFirebaseUser(firebaseUser);
         store.setUser(finalUser);
         navigateTo('dashboard');
+        initNotificationsSubscription();
       }).catch(() => {
-        if (state.user) navigateTo('dashboard');
-        else navigateTo('landing');
+        const latestState = store.getState();
+        const existingSameUser = (latestState.user && latestState.user.uid === firebaseUser.uid) ? latestState.user : null;
+        store.setUser(existingSameUser || buildFallbackFirebaseUser(firebaseUser));
+        navigateTo('dashboard');
+        initNotificationsSubscription();
       });
     } else {
+      if (unsubscribeNotifications) {
+        try { unsubscribeNotifications(); } catch (e) {}
+        unsubscribeNotifications = null;
+      }
       if (state.user && (state.user.isDemo || state.user.isAnonymous)) {
         navigateTo('dashboard');
         return;
+      }
+      if (state.user && isFirebaseReady()) {
+        store.setUser(null);
       }
       navigateTo('landing');
     }
@@ -641,12 +902,16 @@ window.SyncUpApp = {
   sortBy,
   resetFilters,
   handleSearch,
+  clearSearch,
+  toggleNotificationsDropdown: () => store.toggleNotificationsDropdown(),
+  markAllNotificationsRead: () => store.markAllNotificationsRead(),
   loadMorePosts: store.loadMorePosts,
   sendEmailVerificationLink,
   handleForgotPassword,
   handleProfilePhotoUpload,
   initFeedSubscription,
-  initChatSubscription
+  initChatSubscription,
+  initNotificationsSubscription
 };
 
 window.SyncUpStore = store;
@@ -669,6 +934,7 @@ window.SyncUpUIAuth = {
   togglePasswordVisibility,
   continueAsDemoGuest,
   handleGoogleSignIn,
+  finalizePendingGoogleRedirect,
   handleAuthSubmit,
   logout
 };
@@ -696,7 +962,15 @@ window.SyncUpUIModals = {
   confirmSubmitReport,
   openEditProfileModal,
   saveProfileChanges,
-  confirmAddSkill
+  confirmAddSkill,
+  openEditPost,
+  submitEditPost
+};
+
+window.SyncUpProfile = {
+  exitPublicProfile,
+  messageAuthor,
+  switchProfileTab
 };
 
 window.SyncUpUIOnboarding = {
@@ -742,6 +1016,10 @@ window.sendChatMessage = () => {
   }
 };
 window.submitNewProjectPost = submitNewProjectPost;
+window.submitNewPost = submitNewProjectPost;
+window.openEditPost = openEditPost;
+window.submitEditPost = submitEditPost;
+window.blockCurrentChatContact = blockCurrentChatContact;
 window.submitTeamApplication = submitTeamApplication;
 window.confirmSubmitReport = confirmSubmitReport;
 window.handleWordLimitCount = handleWordLimitCount;

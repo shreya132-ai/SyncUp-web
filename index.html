@@ -26,7 +26,7 @@
     <link rel="manifest" href="manifest.json">
 
     <!-- Content Security Policy (CSP) for Firebase + Google Fonts -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://www.gstatic.com https://firebasestorage.googleapis.com https://*.googleusercontent.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://apis.google.com; object-src 'none'; base-uri 'self';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://www.gstatic.com https://firebasestorage.googleapis.com https://*.googleusercontent.com; connect-src 'self' https://*.googleapis.com https://*.firebaseapp.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://accounts.google.com; frame-src 'self' https://*.firebaseapp.com https://apis.google.com https://accounts.google.com; object-src 'none'; base-uri 'self';">
 
     <!-- Google Fonts: Inter Single Font Family (Pacifico removed) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -58,7 +58,7 @@
     <section id="landing-view">
         <!-- Landing Navbar -->
         <nav class="landing-nav" aria-label="Landing Navigation">
-            <div class="brand-logo-container font-brand" onclick="window.scrollTo({top: 0, behavior: 'smooth'})" role="button" tabindex="0" aria-label="SyncUp Home">
+            <div class="brand-logo-container font-brand" onclick="window.scrollTo({top: 0, behavior: 'smooth'})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.scrollTo({top:0,behavior:'smooth'});}" role="button" tabindex="0" aria-label="SyncUp Home">
                 <!-- Connected Nodes SVG Logo -->
                 <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
                     <circle cx="9" cy="16" r="6" stroke="#10B981" stroke-width="3"/>
@@ -262,10 +262,10 @@
         <!-- Motivational Quote Section -->
         <section class="motivational-card-section" id="about-syncup">
             <div class="motivational-badge-pill">Build Together</div>
-            <div class="brand-logo-container font-brand" style="justify-content:center; color:var(--primary-dark); font-size:var(--font-size-28);">
+            <div class="brand-logo-container font-brand" style="justify-content:center; color:var(--color-text-brand-dark); font-size:var(--font-size-28);">
                 <svg width="34" height="34" viewBox="0 0 32 32" fill="none" aria-hidden="true">
                     <circle cx="9" cy="16" r="6" stroke="#10B981" stroke-width="3"/>
-                    <circle cx="23" cy="16" r="6" stroke="#064E3B" stroke-width="3"/>
+                    <circle cx="23" cy="16" r="6" stroke="currentColor" stroke-width="3"/>
                     <path d="M14 12C16 10 18 10 20 12M12 20C14 22 16 22 18 20" stroke="#10B981" stroke-width="2.5" stroke-linecap="round"/>
                 </svg>
                 SyncUp
@@ -281,14 +281,14 @@
 
         <!-- Landing Footer with Privacy & Terms -->
         <footer class="landing-footer">
-            <div style="font-weight:700; color:var(--primary-dark);" class="font-brand">
+            <div style="font-weight:700; color:var(--color-text-brand-dark);" class="font-brand">
                 SyncUp — Connect · Collaborate · Create
             </div>
             <div>&copy; 2026 SyncUp Platform. Built with Vanilla JS & Firebase.</div>
             <div class="footer-nav-links">
-                <a href="javascript:void(0)" class="footer-nav-link" onclick="SyncUpSheet.open('sheet-privacy-policy')">Privacy Policy</a>
+                <a href="#" class="footer-nav-link" onclick="event.preventDefault(); SyncUpSheet.open('sheet-privacy-policy')">Privacy Policy</a>
                 <span aria-hidden="true">·</span>
-                <a href="javascript:void(0)" class="footer-nav-link" onclick="SyncUpSheet.open('sheet-terms-of-service')">Terms of Service</a>
+                <a href="#" class="footer-nav-link" onclick="event.preventDefault(); SyncUpSheet.open('sheet-terms-of-service')">Terms of Service</a>
             </div>
             <div class="footer-socials">
                 <a href="https://github.com" target="_blank" rel="noopener noreferrer" class="footer-social-link" title="GitHub" aria-label="GitHub Repository">
@@ -309,10 +309,10 @@
             <!-- Left Side: Login / Register Form -->
             <div class="auth-form-side">
                 <div class="auth-brand">
-                    <span class="brand-logo-container font-brand" style="color:var(--primary-dark); font-size:var(--font-size-28);">
+                    <span class="brand-logo-container font-brand" style="color:var(--color-text-brand-dark); font-size:var(--font-size-28);">
                         <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
                             <circle cx="9" cy="16" r="6" stroke="#10B981" stroke-width="3"/>
-                            <circle cx="23" cy="16" r="6" stroke="#064E3B" stroke-width="3"/>
+                            <circle cx="23" cy="16" r="6" stroke="currentColor" stroke-width="3"/>
                             <path d="M14 12C16 10 18 10 20 12M12 20C14 22 16 22 18 20" stroke="#10B981" stroke-width="2.5" stroke-linecap="round"/>
                         </svg>
                         SyncUp
@@ -321,14 +321,14 @@
                 <div class="auth-tagline">Connect · Collaborate · Create</div>
 
                 <!-- 1-Click Continue with Google Button -->
-                <button type="button" class="btn btn-outline" style="width:100%; display:flex; align-items:center; justify-content:center; gap:var(--space-8); margin-bottom:var(--space-16); font-weight:600; border-radius:var(--radius-button); padding:var(--space-8) var(--space-16); min-height:var(--touch-target-min);" onclick="handleGoogleSignIn()">
+                <button type="button" id="btn-google-signin" class="btn btn-outline" style="width:100%; display:flex; align-items:center; justify-content:center; gap:var(--space-8); margin-bottom:var(--space-16); font-weight:600; border-radius:var(--radius-button); padding:var(--space-8) var(--space-16); min-height:var(--touch-target-min);" onclick="handleGoogleSignIn()">
                     <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
                         <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.65v3h3.86c2.26-2.09 3.68-5.17 3.68-9.09z"/>
                         <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.27v3.09C3.26 21.3 7.37 24 12 24z"/>
                         <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.13-1.57.38-2.29V6.62H1.27C.46 8.23 0 10.06 0 12s.46 3.77 1.27 5.38l4-3.09z"/>
                         <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.37 0 3.26 2.7 1.27 6.62l4 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
                     </svg>
-                    Continue with Google
+                    <span id="btn-google-signin-label">Continue with Google</span>
                 </button>
 
                 <div class="auth-divider">
@@ -362,7 +362,7 @@
 
                     <!-- Email or Username -->
                     <div class="form-group">
-                        <label for="inp-email" class="form-label">Email or Username</label>
+                        <label for="inp-email" id="lbl-auth-email" class="form-label">Email or Username</label>
                         <input type="text" class="form-input" id="inp-email" placeholder="Enter your email or @username" required>
                     </div>
 
@@ -370,15 +370,18 @@
                     <div class="form-group">
                         <label for="inp-password" class="form-label">Password</label>
                         <div style="position:relative;">
-                            <input type="password" class="form-input" id="inp-password" placeholder="Enter your password" required>
-                            <span onclick="togglePasswordVisibility('inp-password')" style="position:absolute; right:12px; top:50%; transform:translateY(-50%); cursor:pointer; font-size:var(--font-size-14); color:var(--color-text-muted);" title="Toggle password view" role="button" tabindex="0">👁️</span>
+                            <input type="password" class="form-input" id="inp-password" placeholder="Enter your password" required style="padding-right:44px;">
+                            <button type="button" onclick="togglePasswordVisibility('inp-password')" style="position:absolute; right:6px; top:50%; transform:translateY(-50%); background:none; border:none; cursor:pointer; font-size:var(--font-size-14); color:var(--color-text-muted); min-width:36px; min-height:36px; display:flex; align-items:center; justify-content:center;" title="Toggle password view" aria-label="Toggle password visibility">👁️</button>
                         </div>
                     </div>
 
                     <!-- Register Only: Confirm Password -->
                     <div class="form-group hidden" id="field-reg-confirm">
                         <label for="inp-confirm-password" class="form-label">Confirm Password</label>
-                        <input type="password" class="form-input" id="inp-confirm-password" placeholder="Re-enter password">
+                        <div style="position:relative;">
+                            <input type="password" class="form-input" id="inp-confirm-password" placeholder="Re-enter password" style="padding-right:44px;">
+                            <button type="button" onclick="togglePasswordVisibility('inp-confirm-password')" style="position:absolute; right:6px; top:50%; transform:translateY(-50%); background:none; border:none; cursor:pointer; font-size:var(--font-size-14); color:var(--color-text-muted); min-width:36px; min-height:36px; display:flex; align-items:center; justify-content:center;" title="Toggle confirm password view" aria-label="Toggle confirm password visibility">👁️</button>
+                        </div>
                     </div>
 
                     <!-- Aux Row: Remember me / Forgot password -->
@@ -386,7 +389,7 @@
                         <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
                             <input type="checkbox" id="remember-me" checked> Remember me
                         </label>
-                        <a href="javascript:void(0)" onclick="handleForgotPassword()">Forgot password?</a>
+                        <a href="#" onclick="event.preventDefault(); handleForgotPassword();">Forgot password?</a>
                     </div>
 
                     <!-- Submit Button -->
@@ -402,9 +405,11 @@
                     Preview Demo (Instant Access)
                 </button>
 
-                <p style="text-align:center; margin-top:20px; font-size:var(--font-size-14); color:var(--text-secondary); cursor:pointer;" onclick="navigateTo('landing')">
-                    ← Back to Landing Page
-                </p>
+                <div style="text-align:center; margin-top:20px;">
+                    <button type="button" onclick="navigateTo('landing')" style="background:none; border:none; font-size:var(--font-size-14); color:var(--text-secondary); cursor:pointer; font-family:inherit; padding:6px 12px;">
+                        ← Back to Landing Page
+                    </button>
+                </div>
             </div>
 
             <!-- Right Side: Promotional Banner -->
@@ -430,7 +435,7 @@
         <!-- 1. Desktop Fixed Dark-Green Sidebar (≥1024px, #064E3B) -->
         <aside class="sidebar" id="app-sidebar" aria-label="Main Navigation">
             <div class="sidebar-brand-box">
-                <span class="brand-logo-container font-brand" onclick="switchDashboardTab('home')" style="font-size:var(--font-size-28);" role="button" tabindex="0">
+                <span class="brand-logo-container font-brand" onclick="switchDashboardTab('home')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();switchDashboardTab('home');}" style="font-size:var(--font-size-28);" role="button" tabindex="0">
                     <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
                         <circle cx="9" cy="16" r="6" stroke="#10B981" stroke-width="3"/>
                         <circle cx="23" cy="16" r="6" stroke="#FFFFFF" stroke-width="3"/>
@@ -490,7 +495,7 @@
                 <div>
                     <strong>Account Security:</strong> Please verify your email address to enable official collaboration badges and spam protection.
                 </div>
-                <button type="button" class="btn btn-outline" style="font-size:var(--font-size-12); padding:4px 12px; background:#FFFFFF;" onclick="sendEmailVerificationLink()">Send Verification Link</button>
+                <button type="button" class="btn btn-outline security-banner-btn" style="font-size:var(--font-size-12); padding:4px 12px; background:#FFFFFF; color:#0F172A; border-color:#D97706;" onclick="sendEmailVerificationLink()">Send Verification Link</button>
             </div>
 
             <!-- Top Dashboard Bar -->
@@ -525,10 +530,10 @@
                             </div>
                         </div>
                     </div>
-                    <button type="button" class="btn btn-primary" onclick="SyncUpSheet.open('sheet-create-post')" aria-label="Create Post">
+                    <button type="button" class="btn btn-primary top-create-post-btn" onclick="SyncUpSheet.open('sheet-create-post')" aria-label="Create Post">
                         <span>+</span> Post
                     </button>
-                    <button type="button" class="author-avatar" id="top-nav-avatar" onclick="switchDashboardTab('profile')" style="cursor:pointer; border:none;" title="My Profile" aria-label="My Profile">
+                    <button type="button" class="author-avatar top-profile-avatar-btn" id="top-nav-avatar" onclick="switchDashboardTab('profile')" style="cursor:pointer; border:none;" title="My Profile" aria-label="My Profile">
                         U
                     </button>
                 </div>
@@ -581,13 +586,13 @@
                             <!-- Inbox Pane 1: Real-time Chats & DMs -->
                             <div class="inbox-tab-pane" id="inbox-pane-chats">
                                 <div class="chat-view-container" style="border:none; padding:0;">
+                                    <div class="chat-mode-tabs" id="chat-mode-tabs">
+                                        <button type="button" class="chat-mode-tab active" id="tab-mode-dm" onclick="switchChatMode('dm')">1-on-1 DMs</button>
+                                        <button type="button" class="chat-mode-tab" id="tab-mode-global" onclick="switchChatMode('global')">Global Room</button>
+                                    </div>
                                     <div class="chat-layout-box" id="chat-layout-box">
                                         <!-- Left: Contact Roster (Full width on mobile until contact selected) -->
                                         <div class="chat-contacts-panel" id="chat-contacts-panel">
-                                            <div class="chat-mode-tabs">
-                                                <button type="button" class="chat-mode-tab active" id="tab-mode-dm" onclick="switchChatMode('dm')">1-on-1 DMs</button>
-                                                <button type="button" class="chat-mode-tab" id="tab-mode-global" onclick="switchChatMode('global')">Global Room</button>
-                                            </div>
                                             <div class="contacts-search-box">
                                                 <input type="text" class="form-input" placeholder="Search chats or users..." id="chat-search-input" aria-label="Search chats or users" oninput="filterChatContacts(this.value)" style="margin:0; padding:8px 12px; font-size:var(--font-size-14);">
                                             </div>
@@ -642,7 +647,7 @@
                         <div class="profile-page-wrapper">
                             <div class="profile-page-header">
                                 <h2>Developer Profile</h2>
-                                <button type="button" class="btn btn-outline" onclick="openEditProfileModal()">
+                                <button type="button" class="btn btn-outline" id="profile-edit-btn" onclick="openEditProfileModal()">
                                     <svg class="lucide-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                                     <span>Edit Profile</span>
                                 </button>
@@ -672,16 +677,17 @@
                                         Passionate developer, always eager to learn and build cool projects.
                                     </div>
 
-                                    <!-- User's Published Projects inside Profile -->
-                                    <div class="profile-section-title" style="margin-top:32px;">
-                                        <span>My Published Projects</span>
+                                    <!-- User's Published Projects & Bookmarks Tabs inside Profile -->
+                                    <div class="profile-tabs-row" id="profile-projects-tabs" style="margin-top:32px;">
+                                        <button type="button" class="profile-tab-btn active" id="prof-tab-projects" data-action="switch-profile-tab" data-tab="projects">Published Projects</button>
+                                        <button type="button" class="profile-tab-btn" id="prof-tab-saved" data-action="switch-profile-tab" data-tab="saved">Saved Projects</button>
                                     </div>
                                     <div id="profile-my-projects-list" style="margin-top:12px; display:flex; flex-direction:column; gap:10px;"></div>
                                 </div>
 
                                 <!-- Right Side Column -->
                                 <div>
-                                    <div class="profile-side-card">
+                                    <div class="profile-side-card" id="profile-photo-card">
                                         <h4>Profile Picture</h4>
                                         <div style="display:flex; align-items:center; gap:14px; margin-bottom:12px;">
                                             <div class="author-avatar" id="profile-side-thumb" style="width:54px; height:54px;">U</div>
@@ -712,7 +718,7 @@
                                     </div>
 
                                     <!-- Account Settings & Logout (Moved under Profile) -->
-                                    <div class="profile-side-card" style="border-top:2px solid var(--accent-green);">
+                                    <div class="profile-side-card" id="profile-account-card" style="border-top:2px solid var(--accent-green);">
                                         <h4>Account Settings</h4>
                                         <p style="font-size:var(--font-size-14); color:var(--text-secondary); margin-bottom:14px;">Manage your active session and credentials.</p>
                                         <button type="button" class="btn btn-outline" style="width:100%; color:var(--danger); border-color:var(--danger); margin-top:6px;" onclick="logout()">
@@ -839,9 +845,15 @@
                         <textarea class="form-textarea" id="post-inp-desc" placeholder="Tell us what you're building, what tech you'll use, and what teammates you need..." oninput="handleWordLimitCount(this); updateLivePostPreview()"></textarea>
                     </div>
 
-                    <div class="form-group">
-                        <label for="post-inp-skills" class="form-label">Required Skills / Tech Stack</label>
-                        <input type="text" class="form-input" id="post-inp-skills" placeholder="e.g. React, Node.js, MongoDB, UI/UX" oninput="updateLivePostPreview()">
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
+                        <div class="form-group">
+                            <label for="post-inp-skills" class="form-label">Required Skills / Tech Stack</label>
+                            <input type="text" class="form-input" id="post-inp-skills" placeholder="e.g. React, Node.js, MongoDB, UI/UX" oninput="updateLivePostPreview()">
+                        </div>
+                        <div class="form-group">
+                            <label for="post-inp-roles" class="form-label">Roles Needed (Optional)</label>
+                            <input type="text" class="form-input" id="post-inp-roles" placeholder="e.g. Frontend Dev, UI/UX Designer" oninput="updateLivePostPreview()">
+                        </div>
                     </div>
 
                     <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
@@ -857,14 +869,14 @@
 
                     <div class="form-group">
                         <label class="form-label">Add Screenshot (optional)</label>
-                        <div class="upload-dropzone" onclick="document.getElementById('post-file-input').click()" role="button" tabindex="0">
+                        <div class="upload-dropzone" id="post-upload-dropzone" onclick="document.getElementById('post-file-input').click()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.getElementById('post-file-input').click();}" role="button" tabindex="0" aria-label="Upload project screenshot">
                             <input type="file" id="post-file-input" class="hidden" accept="image/*" onchange="handlePostScreenshotUpload(event)">
                             <div style="font-size:var(--font-size-28); margin-bottom:6px;">☁️</div>
-                            <div style="font-size:var(--font-size-14); font-weight:600; color:var(--primary-dark);">Click to upload or drag and drop</div>
+                            <div style="font-size:var(--font-size-14); font-weight:600; color:var(--color-text-brand-dark);">Click to upload or drag and drop</div>
                             <div style="font-size:var(--font-size-12); color:var(--text-muted);">PNG, JPG (Max 5MB)</div>
                         </div>
                         <div id="post-image-preview-container" class="hidden" style="margin-top:10px; position:relative;">
-                            <img id="post-image-preview" src="" loading="lazy" decoding="async" alt="Post attachment preview" style="width:100%; max-height:160px; object-fit:cover; border-radius:var(--radius-sm); border:1px solid var(--border);">
+                            <img id="post-image-preview" loading="lazy" decoding="async" alt="Post attachment preview" style="width:100%; max-height:160px; object-fit:cover; border-radius:var(--radius-sm); border:1px solid var(--border);">
                             <button type="button" class="btn btn-outline" style="margin-top:6px; padding:4px 10px; font-size:var(--font-size-12); color:var(--danger); border-color:var(--danger);" onclick="removePostScreenshot()">✕ Remove Image</button>
                         </div>
                     </div>
@@ -885,28 +897,28 @@
                     <!-- Post Card Preview Box -->
                     <div class="project-card" style="box-shadow:none; border: 1.5px solid var(--border); margin-bottom:20px;">
                         <div class="project-card-header">
-                            <div class="author-info-group">
+                            <div class="author-meta-box">
                                 <div class="author-avatar" id="prev-avatar">U</div>
                                 <div>
-                                    <div class="author-name" id="prev-author-name">Your Name</div>
-                                    <div class="author-meta" id="prev-author-meta">@username · Just now</div>
+                                    <div class="author-details-name" id="prev-author-name">Your Name</div>
+                                    <div class="author-education-badge" id="prev-author-meta">@username · Just now</div>
                                 </div>
                             </div>
                             <span class="status-badge status-recruiting" id="prev-status-badge">Recruiting</span>
                         </div>
                         <h3 class="project-card-title" id="prev-title">Untitled Project</h3>
-                        <div class="project-card-description" id="prev-desc" style="font-size:var(--font-size-14);">
+                        <p class="project-card-desc" id="prev-desc">
                             Your project description will appear here as you type in step 1.
+                        </p>
+                        <div id="prev-image-box" class="project-image-box hidden" style="margin-bottom:12px;">
+                            <img id="prev-attached-img" loading="lazy" decoding="async" alt="Project screenshot preview" style="width:100%; max-height:220px; object-fit:cover;">
                         </div>
-                        <div id="prev-image-box" class="hidden" style="margin-bottom:12px;">
-                            <img id="prev-attached-img" src="" loading="lazy" decoding="async" alt="Project screenshot preview" style="width:100%; max-height:220px; object-fit:cover; border-radius:var(--radius-sm); border:1px solid var(--border);">
-                        </div>
-                        <div class="project-tags-cloud" id="prev-tags"></div>
-                        <div class="project-card-footer">
-                            <div class="card-social-stats">
+                        <div class="project-tags-row" id="prev-tags"></div>
+                        <div class="project-card-actions">
+                            <div class="social-actions-left">
                                 <span style="font-size:var(--font-size-12); color:var(--text-muted);">0 Likes</span>
                             </div>
-                            <button type="button" class="btn-collaborate" style="padding:4px 10px; font-size:var(--font-size-12);" disabled>Apply to Join</button>
+                            <button type="button" class="btn btn-primary" style="padding:6px 14px; font-size:var(--font-size-12);" disabled>Apply to Join</button>
                         </div>
                     </div>
 
@@ -914,7 +926,7 @@
                         <button type="button" class="btn btn-outline" onclick="goToCreateStep(1)">← Back to Details</button>
                         <div style="display:flex; gap:10px;">
                             <button type="button" class="btn btn-outline" onclick="SyncUpSheet.close()">Cancel</button>
-                            <button type="button" class="btn btn-primary" id="btn-submit-post" onclick="submitNewPost()">Publish Project Post</button>
+                            <button type="button" class="btn btn-primary" id="btn-submit-post" onclick="submitNewProjectPost()">Publish Project Post</button>
                         </div>
                     </div>
                 </div>
@@ -1039,6 +1051,16 @@
                     <label for="edit-prof-skills" class="form-label">Skills (Comma-separated)</label>
                     <input type="text" class="form-input" id="edit-prof-skills" placeholder="e.g. Java, Python, React, HTML/CSS, UI/UX, Git">
                 </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
+                    <div class="form-group">
+                        <label for="edit-prof-github" class="form-label">GitHub Profile URL (Optional)</label>
+                        <input type="url" class="form-input" id="edit-prof-github" placeholder="https://github.com/username">
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-prof-linkedin" class="form-label">LinkedIn Profile URL (Optional)</label>
+                        <input type="url" class="form-input" id="edit-prof-linkedin" placeholder="https://linkedin.com/in/username">
+                    </div>
+                </div>
 
                 <div style="display:flex; gap:10px; margin-top:24px;">
                     <button type="button" class="btn btn-primary" id="btn-save-profile" style="flex:1;" onclick="saveProfileChanges()">Save Changes</button>
@@ -1137,6 +1159,90 @@
                 <p style="margin-bottom:12px;">We reserve the right to suspend or remove accounts that violate safety guidelines or security rules.</p>
                 <div style="margin-top:20px; text-align:right;">
                     <button type="button" class="btn btn-primary" onclick="SyncUpSheet.close()">I Agree</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SHEET 10: EDIT PROJECT POST -->
+    <div class="sheet-overlay modal-overlay" id="sheet-edit-post" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="sheet-title-edit-post">
+        <div class="sheet-container modal-container" style="max-width:620px;">
+            <div class="sheet-drag-handle"></div>
+            <div class="sheet-header modal-header">
+                <h3 id="sheet-title-edit-post">Edit Project Post</h3>
+                <button type="button" class="sheet-close-btn modal-close-btn" aria-label="Close dialog" onclick="SyncUpSheet.close()">✕</button>
+            </div>
+            <div class="sheet-body">
+                <div class="form-group">
+                    <label for="edit-post-inp-title" class="form-label">Project Title *</label>
+                    <input type="text" class="form-input" id="edit-post-inp-title" placeholder="Project title">
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
+                    <div class="form-group">
+                        <label for="edit-post-inp-category" class="form-label">Category</label>
+                        <select class="form-select" id="edit-post-inp-category">
+                            <option value="College Projects">College Projects</option>
+                            <option value="Hackathons">Hackathons</option>
+                            <option value="Portfolio">Portfolio</option>
+                            <option value="Learning">Learning</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-post-inp-status" class="form-label">Project Status</label>
+                        <select class="form-select" id="edit-post-inp-status">
+                            <option value="Recruiting">Recruiting (Need Teammates)</option>
+                            <option value="In Progress">In Progress (Team Full)</option>
+                            <option value="Completed">Completed (Showcase Only)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="edit-post-inp-desc" class="form-label">Project Description (Max 100 words) *</label>
+                    <textarea class="form-textarea" id="edit-post-inp-desc" placeholder="Describe your project..."></textarea>
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
+                    <div class="form-group">
+                        <label for="edit-post-inp-skills" class="form-label">Required Skills</label>
+                        <input type="text" class="form-input" id="edit-post-inp-skills" placeholder="React, Node.js, UI/UX">
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-post-inp-roles" class="form-label">Roles Needed</label>
+                        <input type="text" class="form-input" id="edit-post-inp-roles" placeholder="Frontend Developer, Designer">
+                    </div>
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
+                    <div class="form-group">
+                        <label for="edit-post-inp-github" class="form-label">GitHub Repo URL</label>
+                        <input type="url" class="form-input" id="edit-post-inp-github" placeholder="https://github.com/...">
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-post-inp-demo" class="form-label">Live Demo / Figma URL</label>
+                        <input type="url" class="form-input" id="edit-post-inp-demo" placeholder="https://myproject.vercel.app">
+                    </div>
+                </div>
+                <div style="display:flex; gap:10px; margin-top:20px;">
+                    <button type="button" class="btn btn-primary" id="btn-save-edit-post" style="flex:1;" onclick="submitEditPost()">Save Project Changes</button>
+                    <button type="button" class="btn btn-outline" onclick="SyncUpSheet.close()">Cancel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SHEET 11: DELETE POST CONFIRMATION -->
+    <div class="sheet-overlay modal-overlay" id="sheet-delete-confirm" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="sheet-title-delete-confirm">
+        <div class="sheet-container modal-container" style="max-width:440px;">
+            <div class="sheet-drag-handle"></div>
+            <div class="sheet-header modal-header">
+                <h3 id="sheet-title-delete-confirm" style="color:var(--danger);">Delete Project Post?</h3>
+                <button type="button" class="sheet-close-btn modal-close-btn" aria-label="Close dialog" onclick="SyncUpSheet.close()">✕</button>
+            </div>
+            <div class="sheet-body">
+                <p style="font-size:var(--font-size-14); color:var(--color-text-secondary); line-height:1.5;">
+                    Are you sure you want to permanently delete this project post? This action cannot be undone.
+                </p>
+                <div style="display:flex; gap:10px; margin-top:20px;">
+                    <button type="button" class="btn btn-primary" id="btn-confirm-delete-post" style="flex:1; background:var(--danger);" data-action="confirm-delete-post">Delete Permanently</button>
+                    <button type="button" class="btn btn-outline" onclick="SyncUpSheet.close()">Cancel</button>
                 </div>
             </div>
         </div>

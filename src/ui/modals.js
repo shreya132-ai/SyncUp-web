@@ -18,7 +18,7 @@ import { getIcon } from '../utils/icons.js';
 import { compressImage } from '../utils/imageCompress.js';
 import { updateWordCounterDisplay, countWords } from '../utils/wordCount.js';
 import { showToast } from './toast.js';
-import { openSheet, closeSheet } from './sheet.js';
+import { openSheet, closeSheet, syncSheetOpenDOM } from './sheet.js';
 import { uploadImage } from '../services/storageService.js';
 import { saveUserProfile } from '../services/authService.js';
 import {
@@ -35,14 +35,55 @@ import {
 } from '../store/store.js';
 
 let postCompressedImage = '';
+let lastAppliedModalPostId = null;
+let prevActiveSheet = null;
+
+function resetCreatePostWizardStepDOM() {
+  const stepWrite = document.getElementById('create-step-write');
+  const stepPrev = document.getElementById('create-step-preview');
+  const tabWrite = document.getElementById('tab-step-write');
+  const tabPrev = document.getElementById('tab-step-preview');
+  if (stepWrite) stepWrite.classList.remove('hidden');
+  if (stepPrev) stepPrev.classList.add('hidden');
+  if (tabWrite) tabWrite.classList.add('active');
+  if (tabPrev) tabPrev.classList.remove('active');
+}
+
+const DEFAULT_APPLY_ROLES = [
+  'Frontend Developer',
+  'Backend Developer',
+  'Full-Stack Developer',
+  'UI/UX Designer',
+  'Mobile App Developer',
+  'AI / ML Engineer',
+  'QA & Tester',
+  'Other Collaborator'
+];
 
 export function renderModals(state) {
   const activeSheet = (state.ui && state.ui.activeSheet);
-  if (activeSheet && activeSheet.includes('review-applications')) {
+  if (prevActiveSheet === 'sheet-create-post' && activeSheet !== 'sheet-create-post') {
+    resetCreatePostWizardStepDOM();
+  }
+  prevActiveSheet = activeSheet || null;
+  if (!activeSheet) {
+    lastAppliedModalPostId = null;
+    const hasOpenSheets = (typeof document.querySelectorAll === 'function')
+      ? Array.from(document.querySelectorAll('.sheet-overlay, .modal-overlay')).some(el => el.classList && el.classList.contains('open'))
+      : false;
+    if (hasOpenSheets) {
+      closeSheet(false);
+    }
+    return;
+  }
+
+  syncSheetOpenDOM(activeSheet);
+
+  if (activeSheet.includes('review-applications')) {
     renderApplicationsModal(state);
-  } else if (activeSheet && activeSheet.includes('create-post')) {
+  } else if (activeSheet.includes('create-post')) {
     updateLivePostPreview();
-  } else if (activeSheet && activeSheet.includes('apply-team')) {
+  } else if (activeSheet.includes('apply-team')) {
     const applyingPostId = state.ui && state.ui.currentApplyingPostId;
     const post = (state.posts || []).find(p => p.id === applyingPostId) || (state.myUploads || []).find(p => p.id === applyingPostId);
     const titleEl = document.getElementById('apply-modal-project-title');
@@ -50,10 +91,13 @@ export function renderModals(state) {
       titleEl.innerText = `Applying to "${post.title || 'Project'}" (Lead: ${post.userName || 'Author'})`;
     }
     const roleSelect = document.getElementById('apply-role-select');
-    if (roleSelect && post) {
+    if (roleSelect && post && lastAppliedModalPostId !== applyingPostId) {
+      lastAppliedModalPostId = applyingPostId;
       const openRoles = post.rolesNeeded ? post.rolesNeeded.filter(r => !r.filled) : [];
       if (openRoles.length > 0) {
         roleSelect.innerHTML = openRoles.map(r => `<option value="${escapeHtml(r.role)}">${escapeHtml(r.role)}</option>`).join('') + '<option value="Other Collaborator">Other Collaborator</option>';
+      } else {
+        roleSelect.innerHTML = DEFAULT_APPLY_ROLES.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('');
       }
     }
   }
@@ -136,23 +180,23 @@ export function updateLivePostPreview() {
   if (badge) {
     if (status === 'Recruiting') {
       badge.className = 'status-badge status-recruiting';
-      badge.innerText = '🟢 Recruiting';
+      badge.innerText = 'Recruiting';
     } else if (status === 'In Progress') {
       badge.className = 'status-badge status-full';
-      badge.innerText = '🟡 Team Full';
+      badge.innerText = 'Team Full';
     } else {
       badge.className = 'status-badge status-completed';
-      badge.innerText = '🔵 Completed';
+      badge.innerText = 'Completed';
     }
   }
 
   const state = getState();
   if (state.user) {
     const pAuthName = document.getElementById('prev-author-name');
-    const pAuthHandle = document.getElementById('prev-author-handle');
+    const pAuthMeta = document.getElementById('prev-author-meta') || document.getElementById('prev-author-handle');
     const prevAv = document.getElementById('prev-avatar');
     if (pAuthName) pAuthName.innerText = state.user.name || "You";
-    if (pAuthHandle) pAuthHandle.innerText = state.user.user || "@username";
+    if (pAuthMeta) pAuthMeta.innerText = `${state.user.user || "@username"} · Just now`;
     if (prevAv) {
       const validPic = safeUrl(state.user.pic);
       if (validPic) prevAv.innerHTML = `<img src="${validPic}" loading="lazy" decoding="async" alt="Author" style="width:100%; height:100%; border-radius:50%; object-fit:cover;">`;
@@ -170,14 +214,15 @@ export function updateLivePostPreview() {
     }
   }
 
-  const imgWrap = document.getElementById('prev-img-wrap');
-  const prevImg = document.getElementById('prev-img');
+  const imgWrap = document.getElementById('prev-image-box') || document.getElementById('prev-img-wrap');
+  const prevImg = document.getElementById('prev-attached-img') || document.getElementById('prev-img');
   if (imgWrap && prevImg) {
     const validImg = safeUrl(postCompressedImage);
     if (validImg) {
       prevImg.src = validImg;
       imgWrap.classList.remove('hidden');
     } else {
+      prevImg.removeAttribute('src');
       imgWrap.classList.add('hidden');
     }
   }
@@ -248,6 +293,8 @@ export function removePostScreenshot() {
   postCompressedImage = "";
   const fileInp = document.getElementById('post-file-input');
   if (fileInp) fileInp.value = "";
+  const prevImg = document.getElementById('post-image-preview');
+  if (prevImg) prevImg.removeAttribute('src');
   const prevCont = document.getElementById('post-image-preview-container');
   if (prevCont) prevCont.classList.add('hidden');
   updateLivePostPreview();
@@ -272,6 +319,10 @@ export async function submitNewProjectPost() {
   const demoUrl = (document.getElementById('post-inp-demo')?.value || '').trim();
 
   // Field size and type validations
+  if (!title) {
+    showToast({ message: "Please enter a project title.", icon: "⚠️", type: "error" });
+    return;
+  }
   if (title.length > 120) {
     showToast({ message: "Project title must be 120 characters or fewer.", icon: "⚠️", type: "error" });
     return;
@@ -358,12 +409,19 @@ export async function submitNewProjectPost() {
     // Clear form inputs
     const titleInp = document.getElementById('post-inp-title');
     const descInp = document.getElementById('post-inp-desc');
+    const catInp = document.getElementById('post-inp-category');
+    const statusInp = document.getElementById('post-inp-status');
     const skillsInp = document.getElementById('post-inp-skills');
     const rolesInp = document.getElementById('post-inp-roles');
     const githubInp = document.getElementById('post-inp-github');
     const demoInp = document.getElementById('post-inp-demo');
     if (titleInp) titleInp.value = '';
-    if (descInp) descInp.value = '';
+    if (descInp) {
+      descInp.value = '';
+      handleWordLimitCount(descInp);
+    }
+    if (catInp) catInp.value = 'College Projects';
+    if (statusInp) statusInp.value = 'Recruiting';
     if (skillsInp) skillsInp.value = '';
     if (rolesInp) rolesInp.value = '';
     if (githubInp) githubInp.value = '';
@@ -373,7 +431,7 @@ export async function submitNewProjectPost() {
   } finally {
     if (submitBtn) {
       submitBtn.disabled = false;
-      submitBtn.innerText = "+ Post to Feed";
+      submitBtn.innerText = "Publish Project Post";
     }
   }
 }
@@ -416,8 +474,10 @@ export async function submitTeamApplication() {
   }
 }
 
-export function confirmSubmitReport() {
-  const submitBtn = document.querySelector('#sheet-report-post .btn-primary');
+export async function confirmSubmitReport() {
+  const submitBtn = typeof document.querySelector === 'function'
+    ? document.querySelector('#sheet-report-post .btn-primary')
+    : null;
   if (submitBtn && submitBtn.disabled) return;
 
   const state = getState();
@@ -431,13 +491,14 @@ export function confirmSubmitReport() {
     if (submitBtn) submitBtn.disabled = true;
 
     try {
-      storeReportPost(postId, reason, details);
+      await storeReportPost(postId, reason, details);
       if (detailsEl) detailsEl.value = '';
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }
+  } else {
+    closeSheet();
   }
-  closeSheet();
 }
 
 export function openEditProfileModal() {
@@ -449,6 +510,8 @@ export function openEditProfileModal() {
   const eEdu = document.getElementById('edit-prof-edu');
   const eBio = document.getElementById('edit-prof-bio');
   const eSkills = document.getElementById('edit-prof-skills');
+  const eGithub = document.getElementById('edit-prof-github');
+  const eLinkedin = document.getElementById('edit-prof-linkedin');
 
   if (eName) eName.value = state.user.name || "";
   if (eUser) eUser.value = state.user.user || "";
@@ -456,6 +519,8 @@ export function openEditProfileModal() {
   if (eEdu) eEdu.value = state.user.edu || "";
   if (eBio) eBio.value = state.user.bio || "";
   if (eSkills) eSkills.value = (state.user.skills || []).join(', ');
+  if (eGithub) eGithub.value = state.user.github || "";
+  if (eLinkedin) eLinkedin.value = state.user.linkedin || "";
 
   openSheet('sheet-edit-profile');
 }
@@ -467,24 +532,38 @@ export async function saveProfileChanges() {
   const btn = document.getElementById('btn-save-profile');
   if (btn && btn.disabled) return;
 
-  if (btn) {
-    btn.disabled = true;
-    btn.innerText = "Saving Changes...";
-  }
-
   const eName = document.getElementById('edit-prof-name');
   const eUser = document.getElementById('edit-prof-user');
   const eColl = document.getElementById('edit-prof-college');
   const eEdu = document.getElementById('edit-prof-edu');
   const eBio = document.getElementById('edit-prof-bio');
   const eSkills = document.getElementById('edit-prof-skills');
+  const eGithub = document.getElementById('edit-prof-github');
+  const eLinkedin = document.getElementById('edit-prof-linkedin');
+
+  const rawGithub = eGithub ? eGithub.value.trim() : '';
+  const rawLinkedin = eLinkedin ? eLinkedin.value.trim() : '';
+  if (rawGithub && !safeUrl(rawGithub, { allowDataImage: false })) {
+    showToast({ message: "Please enter a valid HTTP or HTTPS GitHub URL.", icon: "⚠️", type: "error" });
+    return;
+  }
+  if (rawLinkedin && !safeUrl(rawLinkedin, { allowDataImage: false })) {
+    showToast({ message: "Please enter a valid HTTP or HTTPS LinkedIn URL.", icon: "⚠️", type: "error" });
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerText = "Saving Changes...";
+  }
 
   const updatedUser = { ...state.user };
   if (eName) updatedUser.name = eName.value.trim() || updatedUser.name;
   if (eUser) {
-    let handle = eUser.value.trim() || updatedUser.user;
-    if (!handle.startsWith('@')) handle = '@' + handle;
-    updatedUser.user = handle;
+    const cleanHandle = eUser.value.trim().replace(/^@+/, '').replace(/[^a-zA-Z0-9_]/g, '');
+    if (cleanHandle.length >= 2) {
+      updatedUser.user = '@' + cleanHandle;
+    }
   }
   if (eColl) updatedUser.college = eColl.value.trim();
   if (eEdu) updatedUser.edu = eEdu.value.trim();
@@ -492,6 +571,8 @@ export async function saveProfileChanges() {
   if (eSkills) {
     updatedUser.skills = eSkills.value.split(',').map(s => s.trim()).filter(Boolean).slice(0, 10);
   }
+  if (eGithub) updatedUser.github = rawGithub ? safeUrl(rawGithub, { allowDataImage: false }) : "";
+  if (eLinkedin) updatedUser.linkedin = rawLinkedin ? safeUrl(rawLinkedin, { allowDataImage: false }) : "";
 
   setUser(updatedUser);
 
@@ -519,13 +600,17 @@ export async function confirmAddSkill() {
 
   const updatedUser = { ...state.user };
   if (!updatedUser.skills) updatedUser.skills = [];
+  if (updatedUser.skills.some(s => s.toLowerCase() === skill.toLowerCase())) {
+    input.value = "";
+    closeSheet();
+    showToast({ message: `${skill} is already in your skills.`, icon: "ℹ️", type: "info" });
+    return;
+  }
   if (updatedUser.skills.length >= 10) {
     showToast({ message: "Maximum 10 skills allowed. Please remove a skill before adding another.", icon: "⚠️", type: "error" });
     return;
   }
-  if (!updatedUser.skills.includes(skill)) {
-    updatedUser.skills.push(skill);
-  }
+  updatedUser.skills.push(skill);
   input.value = "";
 
   setUser(updatedUser);
@@ -540,7 +625,7 @@ export function openEditPost(postId) {
   const post = state.posts.find(p => p.id === postId) || state.myUploads.find(p => p.id === postId);
   if (!post) return;
 
-  state.ui.pendingEditPostId = postId;
+  setUi({ pendingEditPostId: postId });
 
   const titleInp = document.getElementById('edit-post-inp-title');
   const catInp = document.getElementById('edit-post-inp-category');
@@ -567,6 +652,9 @@ export function openEditPost(postId) {
 }
 
 export async function submitEditPost() {
+  const saveBtn = document.getElementById('btn-save-edit-post');
+  if (saveBtn && saveBtn.disabled) return;
+
   const state = getState();
   const postId = state.ui && state.ui.pendingEditPostId;
   if (!postId) return;
@@ -584,33 +672,64 @@ export async function submitEditPost() {
     showToast({ message: "Please enter a project title.", icon: "⚠️", type: "error" });
     return;
   }
+  if (title.length > 120) {
+    showToast({ message: "Project title must be 120 characters or fewer.", icon: "⚠️", type: "error" });
+    return;
+  }
   if (!desc) {
     showToast({ message: "Please enter a project description.", icon: "⚠️", type: "error" });
     return;
   }
+  if (desc.length > 800 || countWords(desc) > 100) {
+    showToast({ message: "Please keep description within 100 words / 800 characters.", icon: "⚠️", type: "error" });
+    return;
+  }
+  if (githubUrl && !safeUrl(githubUrl, { allowDataImage: false })) {
+    showToast({ message: "Please enter a valid HTTP or HTTPS GitHub URL.", icon: "⚠️", type: "error" });
+    return;
+  }
+  if (demoUrl && !safeUrl(demoUrl, { allowDataImage: false })) {
+    showToast({ message: "Please enter a valid HTTP or HTTPS Live Demo URL.", icon: "⚠️", type: "error" });
+    return;
+  }
 
-  const skills = rawSkills.split(',').map(s => s.trim()).filter(Boolean);
+  const skills = rawSkills.split(',').map(s => s.trim()).filter(Boolean).slice(0, 10);
   const rolesList = rawRoles.split(',').map(r => r.trim()).filter(Boolean);
 
   const existingPost = state.posts.find(p => p.id === postId) || state.myUploads.find(p => p.id === postId);
   const existingRoles = existingPost?.rolesNeeded || [];
 
-  const rolesNeeded = rolesList.map(r => {
-    const existing = existingRoles.find(er => er.role.toLowerCase() === r.toLowerCase());
-    return existing || { role: r, filled: false };
-  });
+  const rolesNeeded = rolesList.length
+    ? rolesList.map(r => {
+        const existing = existingRoles.find(er => er.role.toLowerCase() === r.toLowerCase());
+        return existing || { role: r, filled: false };
+      })
+    : (status === 'Recruiting'
+        ? (skills.length ? skills.slice(0, 2).map(s => ({ role: `${s} Developer`, filled: false })) : [{ role: 'Collaborator', filled: false }])
+        : []);
 
   const updatedFields = {
     title,
     category,
     status,
     text: desc,
-    skills,
+    skills: skills.length ? skills : ['Collaboration'],
     rolesNeeded,
-    githubUrl,
-    demoUrl
+    githubUrl: githubUrl ? safeUrl(githubUrl, { allowDataImage: false }) : "",
+    demoUrl: demoUrl ? safeUrl(demoUrl, { allowDataImage: false }) : ""
   };
 
-  await storeEditPost(postId, updatedFields);
-  closeSheet();
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.innerText = "Saving...";
+  }
+  try {
+    await storeEditPost(postId, updatedFields);
+    closeSheet();
+  } finally {
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.innerText = "Save Project Changes";
+    }
+  }
 }

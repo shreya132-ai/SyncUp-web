@@ -11,7 +11,7 @@
 
 import { escapeHtml, safeUrl } from '../utils/dom.js';
 import { getIcon } from '../utils/icons.js';
-import { getState, setUi, triggerDirectChatCTA } from '../store/store.js';
+import { getState, setUi, triggerDirectChatCTA, defaultFeaturedPosts } from '../store/store.js';
 
 export function switchProfileTab(tab) {
   setUi({ profileTab: tab });
@@ -65,7 +65,7 @@ export function renderProfile(state) {
   if (pHandle) pHandle.innerText = handle;
   if (pEdu) pEdu.innerText = edu;
   if (pBio) pBio.innerText = bio;
-  if (pSideTitle) pSideTitle.innerText = "Developer Education";
+  if (pSideTitle) pSideTitle.innerText = displayUser.edu || "Developer Education";
   if (pSideSub) pSideSub.innerText = displayUser.college || "University Student";
 
   const dispAvatar = document.getElementById('profile-display-avatar');
@@ -81,15 +81,36 @@ export function renderProfile(state) {
     else sideThumb.innerText = initial;
   }
 
+  // Toggle owner-only controls vs public author profile view
+  const editBtn = document.getElementById('profile-edit-btn');
+  const photoCard = document.getElementById('profile-photo-card');
+  const accountCard = document.getElementById('profile-account-card');
+  const tabsRow = document.getElementById('profile-projects-tabs');
+  if (editBtn) editBtn.classList.toggle('hidden', Boolean(isPublicView));
+  if (photoCard) photoCard.classList.toggle('hidden', Boolean(isPublicView));
+  if (accountCard) accountCard.classList.toggle('hidden', Boolean(isPublicView));
+  if (tabsRow) tabsRow.classList.toggle('hidden', Boolean(isPublicView));
+
+  const ghLink = document.getElementById('prof-link-github');
+  const liLink = document.getElementById('prof-link-linkedin');
+  if (ghLink) {
+    const safeGh = safeUrl(displayUser.github, { allowDataImage: false });
+    ghLink.href = safeGh || 'https://github.com';
+  }
+  if (liLink) {
+    const safeLi = safeUrl(displayUser.linkedin, { allowDataImage: false });
+    liLink.href = safeLi || 'https://linkedin.com';
+  }
+
   // Handle Public Profile Back Banner & Message CTA
   let headerControls = document.getElementById('profile-header-controls');
   if (!headerControls) {
-    const cardHeader = document.querySelector('.profile-banner-card');
-    if (cardHeader) {
+    const wrapper = typeof document.querySelector === 'function' ? document.querySelector('.profile-page-wrapper') : null;
+    if (wrapper) {
       headerControls = document.createElement('div');
       headerControls.id = 'profile-header-controls';
       headerControls.style.marginBottom = '12px';
-      cardHeader.parentNode.insertBefore(headerControls, cardHeader);
+      wrapper.insertBefore(headerControls, wrapper.firstChild);
     }
   }
 
@@ -97,11 +118,11 @@ export function renderProfile(state) {
     if (isPublicView) {
       headerControls.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; background:var(--color-card-bg); padding:10px 16px; border-radius:var(--radius-card); border:1px solid var(--border); margin-bottom:14px;">
-          <button type="button" class="btn btn-outline" style="font-size:var(--font-size-12); padding:4px 10px; display:inline-flex; align-items:center; gap:6px;" onclick="window.SyncUpProfile.exitPublicProfile()">
+          <button type="button" class="btn btn-outline" style="font-size:var(--font-size-12); padding:4px 10px; display:inline-flex; align-items:center; gap:6px;" data-action="exit-public-profile">
             ${getIcon('arrow-left', { size: 14 })}
             <span>Back to My Profile</span>
           </button>
-          <button type="button" class="btn btn-primary" style="font-size:var(--font-size-12); padding:6px 14px; display:inline-flex; align-items:center; gap:6px;" onclick="window.SyncUpProfile.messageAuthor('${escapeHtml(displayUser.uid)}', '${escapeHtml(displayUser.name)}', '${escapeHtml(displayUser.user)}')">
+          <button type="button" class="btn btn-primary" style="font-size:var(--font-size-12); padding:6px 14px; display:inline-flex; align-items:center; gap:6px;" data-action="chat-cta" data-user-uid="${escapeHtml(displayUser.uid)}" data-user-name="${escapeHtml(displayUser.name)}" data-user-handle="${escapeHtml(displayUser.user)}" data-project-title="Collaborative Project">
             ${getIcon('message-square', { size: 14 })}
             <span>Message ${escapeHtml(displayUser.name)}</span>
           </button>
@@ -147,32 +168,43 @@ export function renderProfile(state) {
           </div>
         `;
       } else {
-        myProjectsContainer.innerHTML = authorProjects.map(p => renderProjectCardRow(p, false)).join('');
+        myProjectsContainer.innerHTML = authorProjects.map(p => renderProjectCardRow(p, false, false, state)).join('');
       }
     } else if (activeTab === 'saved') {
-      // Show Bookmarked / Saved posts
+      // Show Bookmarked / Saved posts across live posts, demo uploads, and curated defaults
       const savedIds = (state.user && state.user.savedPosts) || [];
-      const savedPosts = (state.posts || []).filter(p => savedIds.includes(p.id));
+      const savedLookup = new Map();
+      defaultFeaturedPosts.forEach(p => savedLookup.set(p.id, p));
+      (state.myUploads || []).forEach(p => savedLookup.set(p.id, p));
+      (state.posts || []).forEach(p => savedLookup.set(p.id, p));
+      const savedPosts = savedIds.map(id => savedLookup.get(id)).filter(Boolean);
 
       if (!savedPosts.length) {
         myProjectsContainer.innerHTML = `
           <div style="text-align:center; padding:32px 20px; color:var(--color-text-muted); font-size:var(--font-size-14); background:var(--color-card-bg); border-radius:var(--radius-card); border:1px solid var(--border);">
-            <div style="font-size:var(--font-size-24); margin-bottom:8px;">🔖</div>
+            <div style="font-size:var(--font-size-20); margin-bottom:8px;">🔖</div>
             <div style="font-weight:600; color:var(--color-text); margin-bottom:4px;">No Saved Projects Yet</div>
             <div style="font-size:var(--font-size-12);">Click "Save" on any project in the feed to bookmark it for later reference.</div>
           </div>
         `;
       } else {
-        myProjectsContainer.innerHTML = savedPosts.map(p => renderProjectCardRow(p, false, true)).join('');
+        myProjectsContainer.innerHTML = savedPosts.map(p => renderProjectCardRow(p, false, true, state)).join('');
       }
     } else {
       // My Published Projects
-      let myPosts = (state.posts || []).filter(p => {
-        return (p.userUid && (p.userUid === currentUid || p.userUid === 'guest_demo_user')) || (p.userHandle && p.userHandle === displayUser.user);
+      const isDemoSession = Boolean(state.user && (state.user.isDemo || state.user.isAnonymous));
+      const postMap = new Map();
+      (state.posts || []).forEach(p => {
+        if ((p.userUid && p.userUid === currentUid) || (displayUser.user && p.userHandle && p.userHandle === displayUser.user)) {
+          postMap.set(p.id, p);
+        }
       });
-      if (!myPosts.length && state.myUploads) {
-        myPosts = state.myUploads;
+      if (isDemoSession && Array.isArray(state.myUploads)) {
+        state.myUploads.forEach(p => {
+          if (!postMap.has(p.id)) postMap.set(p.id, p);
+        });
       }
+      const myPosts = Array.from(postMap.values());
 
       if (!myPosts.length) {
         myProjectsContainer.innerHTML = `
@@ -184,19 +216,24 @@ export function renderProfile(state) {
           </div>
         `;
       } else {
-        myProjectsContainer.innerHTML = myPosts.map(p => renderProjectCardRow(p, true)).join('');
+        myProjectsContainer.innerHTML = myPosts.map(p => renderProjectCardRow(p, true, false, state)).join('');
       }
     }
   }
 }
 
-function renderProjectCardRow(p, isOwner = false, isSaved = false) {
+function renderProjectCardRow(p, isOwner = false, isSaved = false, state = null) {
   const appCount = (p.applications || []).length;
+  const currentUid = state && state.user ? state.user.uid : '';
+  const userHandle = state && state.user ? state.user.user : '';
+  const hasApplied = (p.applications || []).some(a =>
+    (currentUid && a.applicantUid === currentUid) || (userHandle && a.applicantHandle === userHandle)
+  );
   return `
     <div class="application-item-card" style="padding:14px; margin-bottom:8px;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
         <div>
-          <h4 style="font-size:var(--font-size-16); color:var(--color-primary-dark); margin-bottom:4px;">${escapeHtml(p.title || 'Project')}</h4>
+          <h4 style="font-size:var(--font-size-16); color:var(--color-text); margin-bottom:4px;">${escapeHtml(p.title || 'Project')}</h4>
           <div style="font-size:var(--font-size-12); color:var(--color-text-secondary); display:flex; align-items:center; gap:8px;">
             <span>${escapeHtml(p.category || 'General')}</span>
             <span>•</span>
@@ -216,7 +253,7 @@ function renderProjectCardRow(p, isOwner = false, isSaved = false) {
               <span>Apps (${appCount})</span>
             </button>
             <button type="button" class="btn btn-outline" style="padding:4px 8px; font-size:var(--font-size-12);" data-action="edit-post" data-post-id="${escapeHtml(p.id)}" title="Edit post" aria-label="Edit post">
-              ${getIcon('edit-3', { size: 14 })}
+              ${getIcon('edit', { size: 14 })}
             </button>
             <button type="button" class="btn-icon" style="color:var(--danger);" data-action="delete-post" data-post-id="${escapeHtml(p.id)}" title="Delete post" aria-label="Delete post">
               ${getIcon('trash', { size: 16 })}
@@ -226,11 +263,15 @@ function renderProjectCardRow(p, isOwner = false, isSaved = false) {
               ${getIcon('bookmark', { size: 14, filled: true, stroke: 'var(--color-primary-btn)' })}
               <span>Remove</span>
             </button>
-          ` : `
-            <button type="button" class="btn btn-outline" style="padding:4px 10px; font-size:var(--font-size-12); display:inline-flex; align-items:center; gap:4px;" data-action="apply-team" data-sheet="sheet-apply-team" data-post-id="${escapeHtml(p.id)}">
-              <span>View</span>
+          ` : (hasApplied ? `
+            <button type="button" class="btn btn-primary" style="padding:4px 12px; font-size:var(--font-size-12); opacity:0.6; cursor:default;" disabled>
+              Applied ✓
             </button>
-          `)}
+          ` : `
+            <button type="button" class="btn btn-outline" style="padding:4px 10px; font-size:var(--font-size-12); display:inline-flex; align-items:center; gap:4px;" data-action="apply-team" data-sheet="sheet-apply-team" data-post-id="${escapeHtml(p.id)}" data-post-title="${escapeHtml(p.title || '')}">
+              <span>Apply to Join</span>
+            </button>
+          `))}
         </div>
       </div>
     </div>

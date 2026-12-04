@@ -103,6 +103,12 @@ h5, small, .caption, .timestamp {
 .gap-32 { gap: var(--space-32) !important; }
 
 .hidden { display: none !important; }
+.text-danger { color: var(--danger) !important; }
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--color-primary-btn);
+}
 
 /* Accessible Touch Targets Minimum Enforcement */
 .touch-target {

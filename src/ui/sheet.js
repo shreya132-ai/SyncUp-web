@@ -68,8 +68,25 @@ export function openSheet(id, payload = {}) {
   document.addEventListener('keydown', handleKeyDown);
 }
 
-export function closeSheet() {
-  closeSheetInternal(true);
+export function closeSheet(notifyStore = true) {
+  closeSheetInternal(notifyStore);
+}
+
+export function syncSheetOpenDOM(sheetId) {
+  const targetId = normalizeSheetId(sheetId);
+  const sheet = document.getElementById(targetId);
+  if (!sheet || sheet.classList.contains('open')) return;
+  if (activeSheetElement && activeSheetElement !== sheet) {
+    closeSheetInternal(false);
+  }
+  lastFocusedElement = document.activeElement;
+  activeSheetElement = sheet;
+  sheet.setAttribute('role', 'dialog');
+  sheet.setAttribute('aria-modal', 'true');
+  sheet.setAttribute('aria-hidden', 'false');
+  sheet.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  document.addEventListener('keydown', handleKeyDown);
 }
 
 function closeSheetInternal(notifyStore = true) {

@@ -18,7 +18,7 @@ let lastFeedRenderKey = '';
 export function getFeedRenderKey(state) {
   if (!state) return '';
   const posts = state.posts || [];
-  const pSummary = posts.map(p => `${p.id}:${p.likes}:${(p.comments || []).length}:${(p.applications || []).length}:${p.status}`).join('|');
+  const pSummary = posts.map(p => `${p.id}:${p.likes}:${(p.likedBy || []).length}:${(p.comments || []).length}:${(p.applications || []).length}:${p.status}:${p.title || ''}:${(p.text || '').length}:${(Array.isArray(p.skills) ? p.skills.join(',') : (p.skills || ''))}:${p.rolesOpen ?? ''}`).join('|');
   return [
     state.ui && state.ui.loading ? state.ui.loading.feed : false,
     state.ui && state.ui.error ? state.ui.error.feed : '',
@@ -32,6 +32,9 @@ export function getFeedRenderKey(state) {
     JSON.stringify((state.ui && state.ui.expandedComments) || {}),
     state.user ? state.user.uid : '',
     state.user ? (state.user.skills || []).join(',') : '',
+    state.user ? (state.user.savedPosts || []).join(',') : '',
+    state.user ? (state.user.blockedUsers || []).join(',') : '',
+    state.user ? (state.user.hiddenPosts || []).join(',') : '',
     pSummary
   ].join('###');
 }
@@ -135,7 +138,7 @@ export function renderFeed(state, force = false) {
       const text = (p.text || '').toLowerCase();
       const author = (p.userName || '').toLowerCase();
       const handle = (p.userHandle || '').toLowerCase();
-      const skills = (Array.isArray(p.skills) ? p.skills.join(' ') : '').toLowerCase();
+      const skills = (Array.isArray(p.skills) ? p.skills.join(' ') : (p.skills || '')).toLowerCase();
       const roles = (Array.isArray(p.rolesNeeded) ? p.rolesNeeded.map(r => typeof r === 'string' ? r : r.role).join(' ') : '').toLowerCase();
       return title.includes(term) || text.includes(term) || author.includes(term) || handle.includes(term) || skills.includes(term) || roles.includes(term);
     });
@@ -157,11 +160,12 @@ export function renderFeed(state, force = false) {
     });
   }
 
-  // Personalization: If user has skills, prioritize matching projects near top
+  // Personalization: When using default newest sort without an active search/skill filter, prioritize skill matches
   const userSkills = (state.user && state.user.skills && state.user.skills.length)
     ? state.user.skills.map(s => s.toLowerCase().trim())
     : [];
-  if (userSkills.length > 0 && (!state.ui || !state.ui.searchTerm) && (!state.ui || !state.ui.skillFilter || state.ui.skillFilter === 'All')) {
+  const isPopularSort = Boolean(state.ui && state.ui.sortOrder === 'popular');
+  if (!isPopularSort && userSkills.length > 0 && (!state.ui || !state.ui.searchTerm) && (!state.ui || !state.ui.skillFilter || state.ui.skillFilter === 'All')) {
     filtered.sort((a, b) => {
       const aTags = Array.isArray(a.skills) ? a.skills : (typeof a.skills === 'string' ? a.skills.split(',') : []);
       const bTags = Array.isArray(b.skills) ? b.skills : (typeof b.skills === 'string' ? b.skills.split(',') : []);
@@ -171,43 +175,63 @@ export function renderFeed(state, force = false) {
     });
   }
 
-  // 4. Render Filter Toolbar
+  // 4. Render Filter Toolbar (update in place when mounted to preserve dropdown/chip keyboard focus)
   const toolbarCont = document.getElementById('feed-filter-toolbar');
   if (toolbarCont) {
     const activeSkill = (state.ui && state.ui.skillFilter) || 'All';
+    const roleFilterVal = (state.ui && state.ui.roleFilter) || 'All';
+    const sortOrderVal = (state.ui && state.ui.sortOrder) || 'newest';
     const popularSkills = ['All', 'React', 'Node.js', 'Python', 'UI/UX', 'FastAPI', 'MongoDB', 'Flutter', 'TypeScript'];
-    
-    toolbarCont.innerHTML = `
-      <div class="filter-controls-row">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span style="font-size:var(--font-size-12); font-weight:700; color:var(--color-text-muted); text-transform:uppercase;">Skills:</span>
-          <div class="filter-chips-scroll">
-            ${popularSkills.map(s => `
-              <button type="button" class="filter-chip-btn ${activeSkill.toLowerCase() === s.toLowerCase() ? 'active' : ''}" data-action="filter-skill" data-skill="${escapeHtml(s)}">
-                ${escapeHtml(s)}
-              </button>
-            `).join('')}
+    if (activeSkill && activeSkill !== 'All' && !popularSkills.some(s => s.toLowerCase() === activeSkill.toLowerCase())) {
+      popularSkills.splice(1, 0, activeSkill);
+    }
+
+    const existingRoleSel = toolbarCont.querySelector ? toolbarCont.querySelector('#feed-role-filter') : null;
+    const existingSortSel = toolbarCont.querySelector ? toolbarCont.querySelector('#feed-sort-select') : null;
+    const existingChips = toolbarCont.querySelector ? toolbarCont.querySelector('.filter-chips-scroll') : null;
+    const chipButtons = existingChips ? Array.from(existingChips.querySelectorAll('.filter-chip-btn')) : [];
+    const hasAllChips = chipButtons.length === popularSkills.length &&
+      popularSkills.every((s, idx) => chipButtons[idx] && chipButtons[idx].dataset && chipButtons[idx].dataset.skill === s);
+
+    if (existingRoleSel && existingSortSel && hasAllChips) {
+      if (existingRoleSel.value !== roleFilterVal) existingRoleSel.value = roleFilterVal;
+      if (existingSortSel.value !== sortOrderVal) existingSortSel.value = sortOrderVal;
+      chipButtons.forEach(btn => {
+        btn.classList.toggle('active', (btn.dataset.skill || '').toLowerCase() === activeSkill.toLowerCase());
+      });
+    } else {
+      toolbarCont.innerHTML = `
+        <div class="filter-controls-row">
+          <div class="filter-skills-group">
+            <span style="font-size:var(--font-size-12); font-weight:700; color:var(--color-text-muted); text-transform:uppercase; flex-shrink:0;">Skills:</span>
+            <div class="filter-chips-scroll">
+              ${popularSkills.map(s => `
+                <button type="button" class="filter-chip-btn ${activeSkill.toLowerCase() === s.toLowerCase() ? 'active' : ''}" data-action="filter-skill" data-skill="${escapeHtml(s)}">
+                  ${escapeHtml(s)}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          
+          <div class="filter-selects-group">
+            <select id="feed-role-filter" class="filter-select-control" onchange="window.SyncUpApp.filterByRole(this.value)" aria-label="Filter by role needed">
+              <option value="All" ${roleFilterVal === 'All' ? 'selected' : ''}>All Roles</option>
+              <option value="Frontend" ${roleFilterVal === 'Frontend' ? 'selected' : ''}>Frontend Developer</option>
+              <option value="Backend" ${roleFilterVal === 'Backend' ? 'selected' : ''}>Backend Developer</option>
+              <option value="UI/UX" ${roleFilterVal === 'UI/UX' ? 'selected' : ''}>UI/UX Designer</option>
+              <option value="Full-Stack" ${roleFilterVal === 'Full-Stack' ? 'selected' : ''}>Full-Stack Developer</option>
+              <option value="Mobile" ${roleFilterVal === 'Mobile' ? 'selected' : ''}>Mobile App Developer</option>
+              <option value="AI / ML" ${roleFilterVal === 'AI / ML' ? 'selected' : ''}>AI / ML Engineer</option>
+            </select>
+
+            <select id="feed-sort-select" class="filter-select-control" onchange="window.SyncUpApp.sortBy(this.value)" aria-label="Sort feed posts">
+              <option value="newest" ${sortOrderVal === 'newest' ? 'selected' : ''}>Newest</option>
+              <option value="popular" ${sortOrderVal === 'popular' ? 'selected' : ''}>Most Active</option>
+            </select>
           </div>
         </div>
-        
-        <div style="display:flex; align-items:center; gap:10px; margin-left:auto;">
-          <select class="filter-select-control" onchange="window.SyncUpApp.filterByRole(this.value)" aria-label="Filter by role needed">
-            <option value="All" ${(!state.ui || state.ui.roleFilter === 'All' || !state.ui.roleFilter) ? 'selected' : ''}>All Roles</option>
-            <option value="Frontend" ${state.ui && state.ui.roleFilter === 'Frontend' ? 'selected' : ''}>Frontend Developer</option>
-            <option value="Backend" ${state.ui && state.ui.roleFilter === 'Backend' ? 'selected' : ''}>Backend Developer</option>
-            <option value="UI/UX" ${state.ui && state.ui.roleFilter === 'UI/UX' ? 'selected' : ''}>UI/UX Designer</option>
-            <option value="Full-Stack" ${state.ui && state.ui.roleFilter === 'Full-Stack' ? 'selected' : ''}>Full-Stack Developer</option>
-            <option value="Mobile" ${state.ui && state.ui.roleFilter === 'Mobile' ? 'selected' : ''}>Mobile App Developer</option>
-            <option value="AI / ML" ${state.ui && state.ui.roleFilter === 'AI / ML' ? 'selected' : ''}>AI / ML Engineer</option>
-          </select>
-
-          <select class="filter-select-control" onchange="window.SyncUpApp.sortBy(this.value)" aria-label="Sort feed posts">
-            <option value="newest" ${(!state.ui || state.ui.sortOrder === 'newest' || !state.ui.sortOrder) ? 'selected' : ''}>Newest</option>
-            <option value="popular" ${state.ui && state.ui.sortOrder === 'popular' ? 'selected' : ''}>Most Active</option>
-          </select>
-        </div>
-      </div>
-    `;
+      `;
+    }
   }
 
   // 5. Empty State
@@ -215,7 +239,7 @@ export function renderFeed(state, force = false) {
     container.innerHTML = `
       <div class="empty-state">
         <div style="margin-bottom:12px; color:var(--color-primary-btn);">${getIcon('search', { size: 40 })}</div>
-        <h3 style="color:var(--color-primary-dark); margin-bottom:8px;">No projects match your filters</h3>
+        <h3 style="color:var(--color-text); margin-bottom:8px;">No projects match your filters</h3>
         <p style="color:var(--color-text-secondary); max-width:440px; margin:0 auto 20px; font-size:var(--font-size-14);">
           Try resetting your search or filter criteria to discover more exciting teams and open source projects!
         </p>
@@ -355,7 +379,11 @@ export function renderRightRail(state) {
   const suggestedRail = document.getElementById('rail-suggested-teams');
   if (suggestedRail) {
     const currentUid = state.user ? state.user.uid : '';
-    const otherPosts = (state.posts || []).filter(p => p.userUid !== currentUid && p.status === 'Recruiting').slice(0, 3);
+    const blocked = (state.user && state.user.blockedUsers) ? state.user.blockedUsers : [];
+    const hidden = (state.user && state.user.hiddenPosts) ? state.user.hiddenPosts : [];
+    const otherPosts = (state.posts || [])
+      .filter(p => p.userUid !== currentUid && p.status === 'Recruiting' && !blocked.includes(p.userUid) && !hidden.includes(p.id))
+      .slice(0, 3);
     
     if (otherPosts.length) {
       suggestedRail.innerHTML = otherPosts.map(p => {
@@ -392,7 +420,7 @@ export function renderRightRail(state) {
         <div class="rail-item" style="border-left:3px solid var(--warning); padding-left:8px;">
           <div style="font-weight:600; font-size:var(--font-size-14); color:var(--color-text);">${escapeHtml(a.projectTitle)}</div>
           <div style="font-size:var(--font-size-12); color:var(--color-text-secondary); margin-top:2px;">Role: ${escapeHtml(a.role)}</div>
-          <span class="status-badge" style="background:#FEF3C7; color:#92400E; font-size:var(--font-size-12); margin-top:4px;">Pending Review</span>
+          <span class="status-badge status-chip-pending" style="font-size:var(--font-size-12); margin-top:4px;">Pending Review</span>
         </div>
       `).join('');
     } else {

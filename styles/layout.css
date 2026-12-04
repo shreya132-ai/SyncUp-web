@@ -424,6 +424,33 @@
 [data-theme="dark"] .feature-card h3 { color: #F8FAFC; }
 .feature-card p { font-size: var(--font-size-14); color: var(--color-text-secondary); line-height: 1.55; }
 
+/* Motivational Quote Section */
+.motivational-card-section {
+  background: var(--color-bg);
+  padding: 64px 6%;
+  text-align: center;
+  border-top: 1px solid var(--border);
+}
+.motivational-badge-pill {
+  display: inline-block;
+  padding: 4px 14px;
+  border-radius: var(--radius-full);
+  background: var(--light-green);
+  color: var(--color-text-brand-dark);
+  font-size: var(--font-size-12);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 14px;
+}
+.motivational-quote {
+  font-size: var(--font-size-20);
+  font-weight: 700;
+  color: var(--color-text);
+  margin-top: 16px;
+  font-style: italic;
+}
+
 /* Landing Footer */
 .landing-footer {
   background: #FFFFFF;
@@ -601,6 +628,11 @@
   gap: 8px;
   border: 1px solid #A7F3D0;
 }
+[data-theme="dark"] .auth-feature-pill {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ECFDF5;
+  border-color: rgba(167, 243, 208, 0.25);
+}
 
 /* 3. Main Dashboard: 3-Column Desktop (>=1024px) */
 #dashboard-view {
@@ -680,6 +712,17 @@
   font-weight: 700;
   box-shadow: 0 4px 12px rgba(16, 185, 129, 0.28);
 }
+.sidebar-link-create-btn {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(167, 243, 208, 0.28);
+  color: #ECFDF5;
+  font-weight: 600;
+}
+.sidebar-link-create-btn:hover {
+  background: var(--color-primary-btn);
+  border-color: var(--color-accent);
+  color: #FFFFFF;
+}
 .sidebar-link-badge {
   margin-left: auto;
   background: #FFFFFF;
@@ -700,8 +743,8 @@
 .sidebar-user-preview {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
+  gap: 10px;
+  padding: 6px 10px;
   border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.05);
   cursor: pointer;
@@ -711,12 +754,14 @@
   font-family: inherit;
   text-align: left;
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
   min-height: var(--touch-target-min);
 }
 .sidebar-user-preview:hover { background: rgba(255, 255, 255, 0.1); }
 .sidebar-avatar {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   background: var(--color-accent);
   color: #FFFFFF;
@@ -729,7 +774,11 @@
   flex-shrink: 0;
 }
 .sidebar-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.sidebar-user-info { overflow: hidden; }
+.sidebar-user-info {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
 .sidebar-user-name { font-size: var(--font-size-14); font-weight: 600; color: #FFFFFF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sidebar-user-handle { font-size: var(--font-size-12); color: #A7F3D0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -756,6 +805,8 @@
 .main-content-wrapper {
   margin-left: var(--sidebar-width);
   flex: 1;
+  min-width: 0;
+  max-width: 100%;
   min-height: 100vh;
   min-height: 100dvh;
   display: flex;
@@ -838,6 +889,7 @@
 }
 .center-feed-column {
   flex: 1;
+  min-width: 0;
   max-width: 720px;
   width: 100%;
   display: flex;
@@ -1013,6 +1065,7 @@
   }
   .landing-hero-content { text-align: center; }
   .landing-actions { justify-content: center; }
+  .doodle-annotation { justify-content: center; }
   .auth-split-wrapper {
     grid-template-columns: 1fr;
     max-width: 480px;
@@ -1035,8 +1088,9 @@
   .chat-layout-box {
     display: flex;
     flex-direction: column;
-    height: 100%;
-    min-height: 100%;
+    flex: 1;
+    height: auto;
+    min-height: 0;
     position: relative;
   }
   
@@ -1081,11 +1135,55 @@
 
 /* Mobile Viewport (< 768px) */
 @media (max-width: 767px) {
+  .top-navbar {
+    padding: 0 10px;
+    gap: 6px;
+    max-width: 100%;
+  }
+  .top-navbar > div:first-child {
+    min-width: 0;
+    flex: 1;
+  }
+  .search-input {
+    padding: 8px 30px 8px 34px;
+    font-size: var(--font-size-12);
+  }
+  .search-icon {
+    left: 10px;
+  }
+  .top-bar-actions {
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .top-bar-actions .btn {
+    padding: 6px 10px;
+    font-size: var(--font-size-12);
+  }
+  .top-create-post-btn,
+  .top-profile-avatar-btn {
+    display: none !important;
+  }
+  .auth-form-side {
+    padding: 28px 20px;
+  }
+  .landing-nav-links {
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .landing-nav-links .btn {
+    padding: 8px 14px !important;
+    font-size: var(--font-size-12) !important;
+    white-space: nowrap;
+  }
+  .landing-nav .brand-logo-container {
+    font-size: var(--font-size-20);
+  }
   .dashboard-grid-container {
     padding: 12px 10px 84px;
   }
   .landing-nav {
     padding: 16px 4%;
+    gap: 8px;
   }
   .landing-nav-links .landing-nav-link {
     display: none;
@@ -1105,5 +1203,11 @@
   }
   .metrics-grid {
     grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .landing-nav-links .btn-outline {
+    display: none;
   }
 }

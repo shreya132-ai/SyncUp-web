@@ -32,6 +32,9 @@ export function openOnboarding() {
 }
 
 export function toggleSkill(skill) {
+  const container = typeof document !== 'undefined' ? document.getElementById('onboarding-skills-selection') : null;
+  const wasFocusedInside = Boolean(container && typeof document !== 'undefined' && document.activeElement && container.contains(document.activeElement));
+
   const index = selectedSkills.indexOf(skill);
   if (index > -1) {
     selectedSkills.splice(index, 1);
@@ -43,6 +46,11 @@ export function toggleSkill(skill) {
     selectedSkills.push(skill);
   }
   renderOnboardingGrid();
+
+  if (wasFocusedInside && container) {
+    const btn = Array.from(container.querySelectorAll('.onboarding-skill-chip')).find(el => el.dataset && el.dataset.skill === skill);
+    if (btn && typeof btn.focus === 'function') btn.focus();
+  }
 }
 
 export function renderOnboardingGrid() {

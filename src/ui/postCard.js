@@ -15,7 +15,7 @@ export function renderPostCard(p, state) {
   const currentUid = state.user ? state.user.uid : '';
   const userHandle = state.user ? state.user.user : '';
   const isLiked = (p.likedBy || []).includes(currentUid);
-  const isOwner = (p.userUid && p.userUid === currentUid) || (state.user && p.userHandle === state.user.user);
+  const isOwner = Boolean((p.userUid && p.userUid === currentUid) || (userHandle && p.userHandle && p.userHandle === userHandle));
 
   let tags = [];
   if (Array.isArray(p.skills)) tags = p.skills;
@@ -39,14 +39,15 @@ export function renderPostCard(p, state) {
   }
 
   const openRoles = p.rolesNeeded ? p.rolesNeeded.filter(r => !r.filled) : [];
-  const rolesOpenCount = status === 'In Progress' ? 0 : (status === 'Completed' ? 0 : (p.rolesNeeded ? openRoles.length : (p.rolesOpen || 2)));
+  const hasDefinedRoles = Array.isArray(p.rolesNeeded) && p.rolesNeeded.length > 0;
+  const rolesOpenCount = status === 'In Progress' ? 0 : (status === 'Completed' ? 0 : (hasDefinedRoles ? openRoles.length : (p.rolesOpen || 2)));
   const rolesOpenBadge = rolesOpenCount > 0 
     ? `<span class="post-meta-badge roles-open">${getIcon('target', { size: 14, className: 'inline-icon' })} ${rolesOpenCount} role${rolesOpenCount > 1 ? 's' : ''} open</span>`
     : `<span class="post-meta-badge">${getIcon('check', { size: 14, className: 'inline-icon' })} Team Full</span>`;
 
   const apps = p.applications || [];
   const appCount = apps.length;
-  const appCountBadge = `<span class="post-meta-badge">${getIcon('users', { size: 14, className: 'inline-icon' })} 👥 ${appCount} applicant${appCount !== 1 ? 's' : ''}</span>`;
+  const appCountBadge = `<span class="post-meta-badge">👥 ${appCount} applicant${appCount !== 1 ? 's' : ''}</span>`;
 
   // Has current user saved/bookmarked?
   const isSaved = Boolean(state.user && state.user.savedPosts && state.user.savedPosts.includes(p.id));
@@ -58,7 +59,7 @@ export function renderPostCard(p, state) {
 
   const comms = (p.comments || []).map(c => `
     <div class="comment-item" style="padding:6px 0; border-bottom:1px solid var(--border); font-size:var(--font-size-14);">
-      <span style="font-weight:700; color:var(--color-sidebar); margin-right:6px;">${escapeHtml(c.u || 'Collaborator')}</span>
+      <span style="font-weight:700; color:var(--color-text-brand-dark); margin-right:6px;">${escapeHtml(c.u || 'Collaborator')}</span>
       <span>${escapeHtml(c.t || '')}</span>
       <span style="font-size:var(--font-size-12); color:var(--color-text-muted); margin-left:8px;">${escapeHtml(c.time || '')}</span>
     </div>
@@ -95,31 +96,31 @@ export function renderPostCard(p, state) {
           </button>
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
-          ${p.isDemo ? `<span class="status-badge" style="background:#FEF3C7; color:#92400E; border:1px solid #FDE68A;">Demo</span>` : ''}
+          ${p.isDemo ? `<span class="status-badge status-chip-pending">Demo</span>` : ''}
           <span class="status-badge ${statusBadgeClass}">${statusBadgeText}</span>
           <div style="position:relative;">
             <button type="button" class="btn-icon" data-action="toggle-dropdown" data-post-id="${escapeHtml(p.id)}" title="Options" aria-label="Post options">
               ${getIcon('more-horizontal', { size: 18 })}
             </button>
-            <div class="dropdown-menu ${state.ui && state.ui.dropdownPostId === p.id ? '' : 'hidden'}" id="dropdown-${escapeHtml(p.id)}" style="position:absolute; right:0; top:36px; background:var(--color-card-bg); border:1px solid var(--border); border-radius:8px; box-shadow:var(--shadow-lg); z-index:100; min-width:140px; padding:6px 0;">
+            <div class="dropdown-menu post-dropdown-menu ${state.ui && state.ui.dropdownPostId === p.id ? '' : 'hidden'}" id="dropdown-${escapeHtml(p.id)}" style="position:absolute; right:0; top:36px; background:var(--color-card-bg); border:1px solid var(--border); border-radius:8px; box-shadow:var(--shadow-lg); z-index:100; min-width:155px; padding:6px 0;">
               ${isOwner ? `
-                <div class="dropdown-item" data-action="edit-post" data-post-id="${escapeHtml(p.id)}" style="padding:8px 14px; font-size:var(--font-size-14); cursor:pointer; display:flex; align-items:center; gap:8px;">
-                  ${getIcon('edit-3', { size: 16 })}
+                <button type="button" class="dropdown-item" data-action="edit-post" data-post-id="${escapeHtml(p.id)}" style="padding:8px 14px; font-size:var(--font-size-14); cursor:pointer; display:flex; align-items:center; gap:8px;">
+                  ${getIcon('edit', { size: 16 })}
                   <span>Edit Project</span>
-                </div>
-                <div class="dropdown-item text-danger" data-action="delete-post" data-post-id="${escapeHtml(p.id)}" style="padding:8px 14px; font-size:var(--font-size-14); cursor:pointer; color:var(--danger); display:flex; align-items:center; gap:8px;">
+                </button>
+                <button type="button" class="dropdown-item text-danger" data-action="delete-post" data-post-id="${escapeHtml(p.id)}" style="padding:8px 14px; font-size:var(--font-size-14); cursor:pointer; color:var(--danger); display:flex; align-items:center; gap:8px;">
                   ${getIcon('trash', { size: 16 })}
                   <span>Delete Post</span>
-                </div>
+                </button>
               ` : `
-                <div class="dropdown-item" data-action="report-post" data-post-id="${escapeHtml(p.id)}" style="padding:8px 14px; font-size:var(--font-size-14); cursor:pointer; display:flex; align-items:center; gap:8px;">
+                <button type="button" class="dropdown-item" data-action="report-post" data-post-id="${escapeHtml(p.id)}" style="padding:8px 14px; font-size:var(--font-size-14); cursor:pointer; display:flex; align-items:center; gap:8px;">
                   ${getIcon('flag', { size: 16 })}
                   <span>Report Post</span>
-                </div>
-                <div class="dropdown-item" data-action="block-user" data-user-uid="${escapeHtml(p.userUid)}" data-user-name="${escapeHtml(p.userName || '')}" style="padding:8px 14px; font-size:var(--font-size-14); cursor:pointer; color:var(--danger); display:flex; align-items:center; gap:8px;">
+                </button>
+                <button type="button" class="dropdown-item" data-action="block-user" data-user-uid="${escapeHtml(p.userUid)}" data-user-name="${escapeHtml(p.userName || '')}" style="padding:8px 14px; font-size:var(--font-size-14); cursor:pointer; color:var(--danger); display:flex; align-items:center; gap:8px;">
                   ${getIcon('ban', { size: 16 })}
                   <span>Block Author</span>
-                </div>
+                </button>
               `}
             </div>
           </div>

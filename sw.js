@@ -6,7 +6,7 @@
  * Explicitly ignores and NEVER caches Firestore / Firebase real-time data responses.
  */
 
-const CACHE_NAME = 'syncup-shell-v2';
+const CACHE_NAME = 'syncup-shell-v5';
 
 const SHELL_ASSETS = [
   './',
@@ -82,34 +82,28 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Cache-first strategy for local static shell assets with network fallback
-  event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        // Fetch fresh copy in background for next visit (stale-while-revalidate)
-        fetch(event.request).then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse));
-          }
-        }).catch(() => {});
-        return cachedResponse;
-      }
+  // 2. Network-first for same-origin app shell so code updates take effect immediately,
+  //    with cached offline fallback when offline.
+  if (url.origin !== self.location.origin) {
+    return;
+  }
 
-      return fetch(event.request).then((networkResponse) => {
-        if (!networkResponse || networkResponse.status !== 200 || networkResponse.type !== 'basic') {
-          return networkResponse;
-        }
+  event.respondWith(
+    fetch(event.request).then((networkResponse) => {
+      if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
         const responseToCache = networkResponse.clone();
         caches.open(CACHE_NAME).then((cache) => {
           cache.put(event.request, responseToCache);
         });
-        return networkResponse;
-      });
-    }).catch(() => {
-      // Offline fallback
-      if (event.request.headers.get('accept')?.includes('text/html')) {
-        return caches.match('./index.html');
       }
+      return networkResponse;
+    }).catch(() => {
+      return caches.match(event.request).then((cachedResponse) => {
+        if (cachedResponse) return cachedResponse;
+        if (event.request.headers.get('accept')?.includes('text/html')) {
+          return caches.match('./index.html');
+        }
+      });
     })
   );
 });
