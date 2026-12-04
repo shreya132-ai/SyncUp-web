@@ -6,7 +6,7 @@
  * Explicitly ignores and NEVER caches Firestore / Firebase real-time data responses.
  */
 
-const CACHE_NAME = 'syncup-shell-v5';
+const CACHE_NAME = 'syncup-shell-v6';
 
 const SHELL_ASSETS = [
   './',
@@ -40,6 +40,8 @@ const SHELL_ASSETS = [
   './src/utils/router.js',
   './src/utils/wordCount.js',
   './src/utils/imageCompress.js',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
   './icons/icon-192.svg',
   './icons/icon-512.svg'
 ];
