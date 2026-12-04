@@ -14,6 +14,7 @@ import { uploadImage } from './storageService.js';
 import { safeUrl } from '../utils/dom.js';
 
 export const DEMO_USER_CONFIG = {
+  uid: "guest_demo_user",
   name: "Demo Developer (Shreya)",
   user: "@demo_dev",
   pic: "",
@@ -26,6 +27,99 @@ export const DEMO_USER_CONFIG = {
   blockedUsers: [],
   hiddenPosts: []
 };
+
+const GOOGLE_REDIRECT_FLAG = 'syncup_google_redirect_pending';
+
+function resolveAuth() {
+  const auth = getAuth();
+  if (auth) return auth;
+  if (typeof window !== 'undefined' && typeof window.firebase?.auth === 'function') {
+    return window.firebase.auth();
+  }
+  return null;
+}
+
+export function isGoogleRedirectFlagSet() {
+  try {
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(GOOGLE_REDIRECT_FLAG) === '1';
+  } catch (e) {
+    return false;
+  }
+}
+
+export function clearGoogleRedirectFlag() {
+  try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(GOOGLE_REDIRECT_FLAG);
+  } catch (e) {}
+}
+
+export function createGoogleAuthProvider() {
+  const ProviderCtor = typeof window !== 'undefined' ? window.firebase?.auth?.GoogleAuthProvider : null;
+  if (typeof ProviderCtor !== 'function') {
+    throw new Error("Google Auth provider is unavailable.");
+  }
+  const provider = new ProviderCtor();
+  if (typeof provider.addScope === 'function') {
+    provider.addScope('email');
+    provider.addScope('profile');
+  }
+  if (typeof provider.setCustomParameters === 'function') {
+    provider.setCustomParameters({ prompt: 'select_account' });
+  }
+  return provider;
+}
+
+export function buildGoogleUserProfile(firebaseUser) {
+  const rawName = (firebaseUser?.displayName || firebaseUser?.email?.split('@')[0] || 'Google Developer').trim();
+  const baseHandle = rawName.toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || 'developer';
+  return {
+    uid: firebaseUser.uid,
+    name: rawName,
+    user: '@' + baseHandle,
+    email: firebaseUser.email || '',
+    college: "Amity University Patna",
+    edu: "BCA 2nd Sem | Amity University Patna",
+    bio: "Passionate developer looking to build great projects.",
+    skills: ["JavaScript", "React", "Git"],
+    pic: safeUrl(firebaseUser.photoURL || ''),
+    github: "",
+    linkedin: "",
+    blockedUsers: [],
+    hiddenPosts: [],
+    savedPosts: []
+  };
+}
+
+export async function signInWithGooglePopup() {
+  const auth = resolveAuth();
+  if (!auth || typeof auth.signInWithPopup !== 'function') {
+    throw new Error("Auth service unavailable");
+  }
+  if (typeof auth.useDeviceLanguage === 'function') auth.useDeviceLanguage();
+  const provider = createGoogleAuthProvider();
+  return await auth.signInWithPopup(provider);
+}
+
+export async function signInWithGoogleRedirect() {
+  const auth = resolveAuth();
+  if (!auth || typeof auth.signInWithRedirect !== 'function') {
+    throw new Error("Google Redirect Auth unavailable");
+  }
+  if (typeof auth.useDeviceLanguage === 'function') auth.useDeviceLanguage();
+  const provider = createGoogleAuthProvider();
+  try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(GOOGLE_REDIRECT_FLAG, '1');
+  } catch (e) {}
+  return await auth.signInWithRedirect(provider);
+}
+
+export async function getGoogleRedirectResult() {
+  const auth = resolveAuth();
+  if (!auth || typeof auth.getRedirectResult !== 'function') return null;
+  const result = await auth.getRedirectResult();
+  clearGoogleRedirectFlag();
+  return result;
+}
 
 export async function signInAnonymously() {
   const auth = getAuth();
@@ -54,7 +148,7 @@ export async function signOut() {
 
 export function onAuthStateChanged(callback) {
   const auth = getAuth();
-  if (!auth) {
+  if (!auth || typeof auth.onAuthStateChanged !== 'function') {
     callback(null);
     return () => {};
   }
@@ -95,7 +189,8 @@ export async function getUserProfile(userId) {
 
 export async function saveUserProfile(userId, profileData) {
   const db = getDb();
-  if (!db || !userId || userId === DEMO_USER_CONFIG.uid) return;
+  const auth = getAuth();
+  if (!db || !userId || userId === DEMO_USER_CONFIG.uid || !auth || !auth.currentUser) return;
 
   const dataToSave = { ...profileData };
 
@@ -129,7 +224,7 @@ export async function saveUserProfile(userId, profileData) {
 
   // Maintain username uniqueness mapping (/usernames/{handle})
   if (dataToSave.user) {
-    const cleanHandle = dataToSave.user.replace(/^@/, '').toLowerCase().trim();
+    const cleanHandle = dataToSave.user.replace(/^@/, '').replace(/[^a-zA-Z0-9_]/g, '').toLowerCase().trim();
     if (cleanHandle) {
       try {
         await db.collection("usernames").doc(cleanHandle).set({

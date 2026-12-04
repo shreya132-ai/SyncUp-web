@@ -6,12 +6,20 @@
  * and messages stored in /chats/{chatId}/messages/{msgId}.
  */
 
-import { getDb } from './firebase.js';
+import { getDb, getAuth } from './firebase.js';
+
+function hasAuthSession() {
+  const auth = getAuth();
+  return Boolean(auth && auth.currentUser);
+}
 
 export function listenToChatThread(chatId, onUpdate, onError) {
   const db = getDb();
   if (!db) {
     if (onError) onError(new Error("Database unavailable"));
+    return () => {};
+  }
+  if (!hasAuthSession()) {
     return () => {};
   }
 
@@ -32,9 +40,13 @@ export function listenToChatThread(chatId, onUpdate, onError) {
           } else {
             onUpdate([]);
           }
-        }).catch(() => onUpdate([]));
+        }).catch(() => {});
       }
     }, (err) => {
+      if (err && err.code === 'permission-denied') {
+        // Thread document may not exist yet before the first DM message is sent
+        return;
+      }
       if (onError) onError(err);
     });
   } catch (e) {
@@ -45,7 +57,7 @@ export function listenToChatThread(chatId, onUpdate, onError) {
 
 export async function sendChatMessage(chatId, isGlobal, messageObj, participants = []) {
   const db = getDb();
-  if (!db) return;
+  if (!db || !hasAuthSession()) return;
 
   const FieldValue = window.firebase?.firestore?.FieldValue;
   const serverTime = FieldValue ? FieldValue.serverTimestamp() : new Date().toISOString();
@@ -61,9 +73,10 @@ export async function sendChatMessage(chatId, isGlobal, messageObj, participants
     updatedAt: serverTime
   }, { merge: true });
 
-  // Add message to messages subcollection
+  // Add message to messages subcollection (strip client-only isMe flag)
+  const { isMe, ...persistedMsg } = messageObj;
   await chatRef.collection("messages").add({
-    ...messageObj,
+    ...persistedMsg,
     createdAt: serverTime
   });
 }
@@ -100,7 +113,7 @@ export function listenToUserConversations(uid, onUpdate, onError) {
  */
 export async function markChatRead(chatId, uid) {
   const db = getDb();
-  if (!db || !chatId || !uid) return;
+  if (!db || !chatId || !uid || !hasAuthSession()) return;
 
   try {
     const FieldValue = window.firebase?.firestore?.FieldValue;

@@ -14,20 +14,26 @@
 let isRouting = false;
 let pendingDeepLink = null;
 
+const VALID_ROUTES = new Set(['home', 'explore', 'inbox', 'profile', 'post']);
+
 export function initRouter(onRouteChanged) {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || !window.location) return;
 
   const handleHashChange = () => {
-    const hash = window.location.hash || '#/home';
+    const hash = (window.location && window.location.hash) || '#/home';
+    if (!hash.startsWith('#/')) return;
     parseRoute(hash, onRouteChanged);
   };
 
   window.addEventListener('hashchange', handleHashChange);
   
-  // Initial route on load
+  // Initial route on load (capture only valid SPA hash routes, ignoring landing anchors like #features)
   const initialHash = window.location.hash;
-  if (initialHash && initialHash !== '#/home') {
-    pendingDeepLink = initialHash;
+  if (initialHash && initialHash.startsWith('#/') && initialHash !== '#/home') {
+    const primary = initialHash.replace(/^#\/?/, '').split('/')[0];
+    if (VALID_ROUTES.has(primary)) {
+      pendingDeepLink = initialHash;
+    }
   }
 }
 
@@ -51,7 +57,7 @@ export function parseRoute(hash, callback) {
 }
 
 export function navigateTo(hash) {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || !window.location) return;
   if (!hash.startsWith('#')) hash = '#' + hash;
   if (window.location.hash !== hash) {
     window.location.hash = hash;

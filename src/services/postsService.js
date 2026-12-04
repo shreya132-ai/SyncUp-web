@@ -9,7 +9,7 @@
  * - Post creation & validation: field types, length limits, and safe URLs on write.
  */
 
-import { getDb } from './firebase.js';
+import { getDb, getAuth } from './firebase.js';
 import { uploadImage } from './storageService.js';
 import { safeUrl } from '../utils/dom.js';
 
@@ -44,6 +44,7 @@ export function listenToFeed(onUpdate, onError) {
         posts.push({ id: doc.id, ...data });
       });
       onUpdate(posts);
+      hydratePostSubcollections(db, posts, onUpdate);
     }, (err) => {
       if (onError) onError(err);
     });
@@ -53,6 +54,11 @@ export function listenToFeed(onUpdate, onError) {
   }
 }
 
+function hasAuthSession() {
+  const auth = getAuth();
+  return Boolean(auth && auth.currentUser);
+}
+
 /**
  * Creates a new project post document in Firestore.
  * Validates field lengths, types, and URLs on write.
@@ -60,6 +66,9 @@ export function listenToFeed(onUpdate, onError) {
 export async function createPost(postDoc) {
   const db = getDb();
   if (!db) return postDoc;
+  if (!hasAuthSession()) {
+    return { ...postDoc, isLocalOnly: true };
+  }
 
   let finalImgUrl = postDoc.img || "";
   if (finalImgUrl && finalImgUrl.startsWith('data:')) {
@@ -105,7 +114,7 @@ export async function createPost(postDoc) {
  */
 export async function likePost(postId, userId, isAlreadyLiked) {
   const db = getDb();
-  if (!db || isLocalOrMockPost(postId) || !userId) return;
+  if (!db || isLocalOrMockPost(postId) || !userId || !hasAuthSession()) return;
 
   const likeRef = db.collection("posts").doc(postId).collection("likes").doc(userId);
   if (isAlreadyLiked) {
@@ -125,7 +134,7 @@ export async function likePost(postId, userId, isAlreadyLiked) {
  */
 export async function commentPost(postId, commentObj, authorUid) {
   const db = getDb();
-  if (!db || isLocalOrMockPost(postId)) return;
+  if (!db || isLocalOrMockPost(postId) || !hasAuthSession()) return;
 
   const commentsRef = db.collection("posts").doc(postId).collection("comments");
   const FieldValue = window.firebase?.firestore?.FieldValue;
@@ -143,7 +152,7 @@ export async function commentPost(postId, commentObj, authorUid) {
  */
 export async function deletePost(postId) {
   const db = getDb();
-  if (!db || isLocalOrMockPost(postId)) return;
+  if (!db || isLocalOrMockPost(postId) || !hasAuthSession()) return;
 
   await db.collection("posts").doc(postId).delete();
 }
@@ -154,7 +163,7 @@ export async function deletePost(postId) {
  */
 export async function applyToPost(postId, applicationObj) {
   const db = getDb();
-  if (!db || isLocalOrMockPost(postId)) return;
+  if (!db || isLocalOrMockPost(postId) || !hasAuthSession()) return;
 
   const appId = applicationObj.id || ('app_' + Date.now());
   const appRef = db.collection("posts").doc(postId).collection("applications").doc(appId);
@@ -179,7 +188,7 @@ export async function applyToPost(postId, applicationObj) {
  */
 export async function updateApplicationStatus(postId, target, newStatus) {
   const db = getDb();
-  if (!db || isLocalOrMockPost(postId)) return;
+  if (!db || isLocalOrMockPost(postId) || !hasAuthSession()) return;
 
   if (typeof target === 'string') {
     const appRef = db.collection("posts").doc(postId).collection("applications").doc(target);
@@ -203,19 +212,21 @@ export async function updateApplicationStatus(postId, target, newStatus) {
  */
 export async function updatePost(postId, updatedFields) {
   const db = getDb();
-  if (!db || isLocalOrMockPost(postId)) return updatedFields;
-
-  const safeGithub = updatedFields.githubUrl ? safeUrl(updatedFields.githubUrl, { allowDataImage: false }) : "";
-  const safeDemo = updatedFields.demoUrl ? safeUrl(updatedFields.demoUrl, { allowDataImage: false }) : "";
+  if (!db || isLocalOrMockPost(postId) || !hasAuthSession()) return updatedFields;
 
   const patchData = {
     ...updatedFields,
-    githubUrl: safeGithub,
-    demoUrl: safeDemo,
     updatedAt: (typeof window !== 'undefined' && window.firebase && window.firebase.firestore) 
       ? window.firebase.firestore.FieldValue.serverTimestamp() 
       : Date.now()
   };
+
+  if ('githubUrl' in updatedFields) {
+    patchData.githubUrl = updatedFields.githubUrl ? safeUrl(updatedFields.githubUrl, { allowDataImage: false }) : "";
+  }
+  if ('demoUrl' in updatedFields) {
+    patchData.demoUrl = updatedFields.demoUrl ? safeUrl(updatedFields.demoUrl, { allowDataImage: false }) : "";
+  }
 
   if (patchData.title) patchData.title = patchData.title.slice(0, 120);
   if (patchData.text) patchData.text = patchData.text.slice(0, 800);
@@ -271,7 +282,7 @@ export async function fetchPostsPaged({ pageSize = 20, lastDoc = null, category 
  */
 export async function reportPost(reportData) {
   const db = getDb();
-  if (!db) return;
+  if (!db || !hasAuthSession()) return;
 
   const FieldValue = window.firebase?.firestore?.FieldValue;
   const createdAt = FieldValue ? FieldValue.serverTimestamp() : new Date().toISOString();
@@ -283,4 +294,67 @@ export async function reportPost(reportData) {
     details: (reportData.details || "").slice(0, 1000),
     createdAt: createdAt
   });
+}
+
+/**
+ * Hydrates likes, comments, and readable applications from Firestore subcollections
+ * while strictly adhering to Firestore security rules.
+ */
+async function hydratePostSubcollections(db, posts, onUpdate) {
+  if (!db || !posts || !posts.length) return;
+  const currentUid = getAuth()?.currentUser?.uid || null;
+
+  try {
+    const hydrated = await Promise.all(posts.map(async (post) => {
+      const postRef = db.collection("posts").doc(post.id);
+      const next = { ...post };
+
+      const [likesSnap, commentsSnap] = await Promise.all([
+        postRef.collection("likes").get().catch(() => null),
+        postRef.collection("comments").orderBy("createdAt", "asc").get().catch(() => null)
+      ]);
+
+      if (likesSnap && !likesSnap.empty) {
+        const likedUids = [];
+        likesSnap.forEach(d => likedUids.push(d.id));
+        next.likedBy = likedUids;
+        next.likes = likedUids.length;
+      }
+
+      if (commentsSnap && !commentsSnap.empty) {
+        const subComments = [];
+        commentsSnap.forEach(d => {
+          const c = d.data();
+          subComments.push({
+            id: d.id,
+            uid: c.authorUid,
+            u: c.userName || "Collaborator",
+            t: c.text || "",
+            time: c.time || "Recent"
+          });
+        });
+        next.comments = subComments;
+      }
+
+      if (currentUid) {
+        try {
+          const appsSnap = (post.userUid === currentUid)
+            ? await postRef.collection("applications").get()
+            : await postRef.collection("applications").where("applicantUid", "==", currentUid).get();
+
+          if (appsSnap && !appsSnap.empty) {
+            const subApps = [];
+            appsSnap.forEach(d => subApps.push({ id: d.id, ...d.data() }));
+            next.applications = subApps;
+          }
+        } catch (e) {}
+      }
+
+      return next;
+    }));
+
+    onUpdate(hydrated);
+  } catch (err) {
+    console.warn("[PostsService] Subcollection hydration note:", err.message);
+  }
 }

@@ -199,7 +199,8 @@ let state = {
     activeContact: defaultChatContacts[0],
     contacts: [...defaultChatContacts],
     threads: {},
-    isPartnerTyping: false
+    isPartnerTyping: false,
+    mobileConversationOpen: false
   },
   ui: {
     currentView: 'landing',
@@ -222,6 +223,7 @@ let state = {
     currentReviewPostId: null,
     expandedComments: {},
     dropdownPostId: null,
+    notificationsOpen: false,
     loading: {
       feed: false,
       creatingPost: false,
@@ -244,6 +246,11 @@ try {
 } catch (e) {}
 
 const listeners = new Set();
+const demoDeletedPostIds = new Set();
+
+function isDemoSession(user = state.user) {
+  return Boolean(user && (user.isDemo || user.isAnonymous));
+}
 
 /**
  * Returns the current state snapshot.
@@ -298,6 +305,18 @@ export function setUi(partial) {
 
 export function setUser(user) {
   state.user = user;
+  if (!user || !isDemoSession(user)) {
+    demoDeletedPostIds.clear();
+  }
+  if (user && Array.isArray(user.blockedUsers) && state.chats && state.chats.activeContact) {
+    if (user.blockedUsers.includes(state.chats.activeContact.uid)) {
+      const nextContact = (state.chats.contacts || []).find(c => !user.blockedUsers.includes(c.uid)) || null;
+      state.chats.activeContact = nextContact;
+      if (!nextContact) {
+        state.chats.mobileConversationOpen = false;
+      }
+    }
+  }
   try {
     if (user) localStorage.setItem('syncUser_pref', JSON.stringify(user));
     else localStorage.removeItem('syncUser_pref');
@@ -306,9 +325,20 @@ export function setUser(user) {
 }
 
 export function setPosts(posts) {
-  const clean = posts.filter(p => (p.title && p.title.trim()) || (p.text && p.text.trim()) || p.img);
+  const demoMode = isDemoSession();
+  const clean = posts.filter(p => !(demoMode && demoDeletedPostIds.has(p.id)) && ((p.title && p.title.trim()) || (p.text && p.text.trim()) || p.img));
   const map = new Map();
   clean.forEach(p => map.set(p.id, p));
+
+  // Preserve locally-authored demo posts and in-session demo mutations across feed snapshots
+  (state.posts || []).forEach(p => {
+    if (demoMode && demoDeletedPostIds.has(p.id)) return;
+    if (p.isLocalOnly && !map.has(p.id)) {
+      map.set(p.id, p);
+    } else if (demoMode && p._demoMutated) {
+      map.set(p.id, p);
+    }
+  });
 
   if (map.size < 2) {
     defaultFeaturedPosts.forEach(p => {
@@ -419,6 +449,7 @@ export async function likePost(postId) {
     post.likedBy.push(currentUid);
     post.likes = (post.likes || 0) + 1;
   }
+  if (isDemoSession()) post._demoMutated = true;
   notify();
 
   try {
@@ -443,6 +474,7 @@ export async function commentPost(postId, text) {
   if (!post) return;
 
   const newComment = {
+    uid: state.user.uid,
     u: state.user.name || "Collaborator",
     t: text,
     time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -451,12 +483,13 @@ export async function commentPost(postId, text) {
   // 1. Optimistic Update
   if (!post.comments) post.comments = [];
   post.comments.push(newComment);
+  if (isDemoSession()) post._demoMutated = true;
   notify();
   showToast({ message: "Comment posted!", icon: "💬", type: "success" });
 
   try {
     // 2. Background Sync
-    await postsService.commentPost(postId, newComment);
+    await postsService.commentPost(postId, newComment, state.user.uid);
 
     // Notify author if someone else commented
     if (post.userUid && state.user && post.userUid !== state.user.uid) {
@@ -481,6 +514,7 @@ export async function editPost(postId, updatedFields) {
   const postIdx = state.posts.findIndex(p => p.id === postId);
   if (postIdx > -1) {
     state.posts[postIdx] = { ...state.posts[postIdx], ...updatedFields };
+    if (isDemoSession()) state.posts[postIdx]._demoMutated = true;
     if (updatedFields.rolesNeeded) {
       state.posts[postIdx].rolesOpen = updatedFields.rolesNeeded.filter(r => !r.filled).length;
     }
@@ -488,6 +522,10 @@ export async function editPost(postId, updatedFields) {
   const uploadIdx = state.myUploads.findIndex(p => p.id === postId);
   if (uploadIdx > -1) {
     state.myUploads[uploadIdx] = { ...state.myUploads[uploadIdx], ...updatedFields };
+    if (isDemoSession()) state.myUploads[uploadIdx]._demoMutated = true;
+    if (updatedFields.rolesNeeded) {
+      state.myUploads[uploadIdx].rolesOpen = updatedFields.rolesNeeded.filter(r => !r.filled).length;
+    }
   }
   notify();
   showToast({ message: "Project updated successfully!", icon: "✏️", type: "success" });
@@ -507,6 +545,7 @@ export async function deletePost(postId) {
   const prevUploads = [...state.myUploads];
 
   // 1. Optimistic Update
+  if (isDemoSession()) demoDeletedPostIds.add(postId);
   state.posts = state.posts.filter(p => p.id !== postId);
   state.myUploads = state.myUploads.filter(p => p.id !== postId);
   notify();
@@ -517,6 +556,7 @@ export async function deletePost(postId) {
     await postsService.deletePost(postId);
   } catch (err) {
     // 3. Rollback
+    demoDeletedPostIds.delete(postId);
     state.posts = prevPosts;
     state.myUploads = prevUploads;
     notify();
@@ -541,6 +581,7 @@ export async function reportPost(postId, reason, details) {
   }
   setUser(updatedUser);
 
+  if (isDemoSession()) demoDeletedPostIds.add(postId);
   state.posts = state.posts.filter(p => p.id !== postId);
   closeModal();
   notify();
@@ -588,6 +629,7 @@ export async function applyToPost(postId, role, pitch) {
   // 1. Optimistic Update
   if (!post.applications) post.applications = [];
   post.applications.push(appObj);
+  if (isDemoSession()) post._demoMutated = true;
   closeModal();
   notify();
   showToast({ message: "Application submitted! The lead has been notified.", icon: "✅", type: "success" });
@@ -623,6 +665,7 @@ export async function updateApplicationStatus(postId, appIndex, newStatus) {
 
   // 1. Optimistic Update
   post.applications[appIndex].status = newStatus;
+  if (isDemoSession()) post._demoMutated = true;
 
   if (newStatus === 'accepted') {
     // Mark matching role filled
@@ -664,7 +707,7 @@ export async function updateApplicationStatus(postId, appIndex, newStatus) {
         post.title || 'Project'
       );
       const welcomeMsg = `🎉 Welcome to the team! Glad to have you collaborate on "${post.title}". Let's coordinate our roadmap and next steps!`;
-      sendMessage(welcomeMsg);
+      sendMessage(welcomeMsg, { skipDemoReply: true });
     }, 300);
   } else if (newStatus === 'declined') {
     if (prevStatus === 'accepted' && post.rolesNeeded) {
@@ -727,11 +770,12 @@ function getChatDocId() {
   return "CHAT_" + chatKey;
 }
 
-export async function sendMessage(text) {
+export async function sendMessage(text, options = {}) {
   if (!text || !text.trim()) return;
   const docId = getChatDocId();
   const currentUid = state.user ? state.user.uid : 'guest';
-  const targetUid = state.chats.activeContact ? state.chats.activeContact.uid : 'user_rohit';
+  const targetContact = state.chats.activeContact;
+  const targetUid = targetContact ? targetContact.uid : 'user_rohit';
   const participants = [currentUid, targetUid].sort();
   const senderName = state.user ? state.user.name : 'You';
 
@@ -740,6 +784,7 @@ export async function sendMessage(text) {
     senderName: senderName,
     text: text.trim(),
     isMe: true,
+    read: true,
     timestamp: new Date().toISOString()
   };
 
@@ -749,11 +794,36 @@ export async function sendMessage(text) {
   if (!state.chats.threads[docId]) state.chats.threads[docId] = [];
   state.chats.threads[docId].push(newMsg);
 
-  if (state.chats.activeContact && state.chats.activeMode === 'dm') {
-    state.chats.activeContact.lastMsg = text.trim();
-    state.chats.activeContact.time = 'Just now';
+  if (targetContact && state.chats.activeMode === 'dm') {
+    targetContact.lastMsg = text.trim();
+    targetContact.time = 'Just now';
   }
   notify();
+
+  // Demo simulated partner reply for built-in mock contacts
+  const isDemoSession = Boolean(state.user && (state.user.isDemo || state.user.isAnonymous));
+  if (isDemoSession && state.chats.activeMode === 'dm' && !options.skipDemoReply && targetUid.startsWith('user_') && targetContact) {
+    state.chats.isPartnerTyping = true;
+    notify();
+    const replyContact = targetContact;
+    const replyDocId = docId;
+    setTimeout(() => {
+      state.chats.isPartnerTyping = false;
+      const replyMsg = {
+        uid: replyContact.uid,
+        senderName: replyContact.name,
+        text: `Thanks for reaching out! I'd love to collaborate—let's align on tasks and repo access.`,
+        isMe: false,
+        read: true,
+        timestamp: new Date().toISOString()
+      };
+      if (!state.chats.threads[replyDocId]) state.chats.threads[replyDocId] = [];
+      state.chats.threads[replyDocId].push(replyMsg);
+      replyContact.lastMsg = replyMsg.text;
+      replyContact.time = 'Just now';
+      notify();
+    }, 1200);
+  }
 
   try {
     // 2. Background Sync
@@ -775,12 +845,24 @@ export async function sendMessage(text) {
 }
 
 export function setChatMessages(docId, messages) {
+  const existing = state.chats.threads[docId];
+  const isDemoSession = Boolean(state.user && (state.user.isDemo || state.user.isAnonymous));
+  if (Array.isArray(messages) && messages.length === 0 && isDemoSession && Array.isArray(existing) && existing.length > 0) {
+    return;
+  }
   state.chats.threads[docId] = messages;
   notify();
 }
 
 export function setChatMode(mode) {
   state.chats.activeMode = mode;
+  state.chats.mobileConversationOpen = mode === 'global';
+  notify();
+}
+
+export function clearActiveChatContact() {
+  state.chats.activeContact = null;
+  state.chats.mobileConversationOpen = false;
   notify();
 }
 
@@ -788,7 +870,9 @@ export function selectContact(contactId) {
   const contact = state.chats.contacts.find(c => c.id === contactId);
   if (contact) {
     state.chats.activeContact = contact;
+    state.chats.mobileConversationOpen = true;
     contact.unreadCount = 0;
+    contact.unread = 0;
     notify();
 
     if (state.user && !state.user.isAnonymous) {
@@ -798,9 +882,18 @@ export function selectContact(contactId) {
   }
 }
 
+export function closeMobileChatPane() {
+  state.chats.mobileConversationOpen = false;
+  if (state.chats.activeMode === 'global') {
+    state.chats.activeMode = 'dm';
+  }
+  notify();
+}
+
 export function triggerDirectChatCTA(contactUid, authorName, authorHandle, projectTitle) {
   setUi({ currentTab: 'inbox', inboxTab: 'chats' });
-  setChatMode('dm');
+  state.chats.activeMode = 'dm';
+  state.chats.mobileConversationOpen = true;
 
   let contact = state.chats.contacts.find(c => c.uid === contactUid || c.name === authorName);
   if (!contact) {
@@ -904,5 +997,11 @@ export function setNotifications(list) {
 
 export function setChatContacts(contacts) {
   state.chats.contacts = contacts;
+  notify();
+}
+
+export function toggleNotificationsDropdown(forceOpen = null) {
+  const next = forceOpen !== null ? Boolean(forceOpen) : !state.ui.notificationsOpen;
+  state.ui = { ...state.ui, notificationsOpen: next };
   notify();
 }

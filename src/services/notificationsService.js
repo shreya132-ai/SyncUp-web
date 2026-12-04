@@ -12,7 +12,7 @@
  * - 'message': New direct message received
  */
 
-import { getDb } from './firebase.js';
+import { getDb, getAuth } from './firebase.js';
 
 /**
  * Creates a notification in the recipient's notifications subcollection.
@@ -20,6 +20,7 @@ import { getDb } from './firebase.js';
 export async function createNotification(recipientUid, { type, postId, text }) {
   if (!recipientUid) return null;
   const db = getDb();
+  const auth = getAuth();
   
   const notifObj = {
     type,
@@ -29,7 +30,7 @@ export async function createNotification(recipientUid, { type, postId, text }) {
     createdAt: Date.now()
   };
 
-  if (!db) {
+  if (!db || !auth || !auth.currentUser) {
     return notifObj;
   }
 

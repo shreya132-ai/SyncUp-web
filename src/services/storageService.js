@@ -5,7 +5,7 @@
  * Encapsulates image uploads and public download URL resolution.
  */
 
-import { getStorage } from './firebase.js';
+import { getStorage, getAuth } from './firebase.js';
 import { dataUrlToBlob } from '../utils/imageCompress.js';
 
 /**
@@ -23,8 +23,9 @@ export function isBase64Image(str) {
  */
 export async function uploadImage(dataUrlOrBlob, destinationPath = '') {
   const storage = getStorage();
-  if (!storage || !dataUrlOrBlob) {
-    // Offline / local environment fallback: return data URL directly
+  const auth = getAuth();
+  if (!storage || !dataUrlOrBlob || !auth || !auth.currentUser) {
+    // Offline / unauthenticated demo fallback: return data URL directly
     return typeof dataUrlOrBlob === 'string' ? dataUrlOrBlob : '';
   }
 
